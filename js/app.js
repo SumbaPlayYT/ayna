@@ -1,6 +1,6 @@
 // Ayna — UI: photo in, landmarks, draggable points, report out. Everything runs in the browser.
 import { METRICS, POINT_RU, SELFIE_SENSITIVE, UNRELIABLE_KEYS, extractPoints, computeAll, partGeometry, isAngular, editableKeys } from "./metrics.js";
-import { loadSheet, scoreAll, tiersFor, fmtRange, fmtVal } from "./scoring.js";
+import { loadSheet, scoreAll, tiersFor, rangePercent, fmtRange, fmtVal } from "./scoring.js";
 
 const MP_VERSION = "0.10.14";
 const MP_BASE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}`;
@@ -250,6 +250,7 @@ async function analyze(src, exifFocal35 = null) {
   $("#home").hidden = true;
   $("#analysis").hidden = false;
   $("#result").hidden = true;
+  $("#export-html").hidden = true;
   $("#error").hidden = true;
   $("#loading").hidden = false;
   state.exifFocal35 = exifFocal35;
@@ -287,6 +288,7 @@ async function analyze(src, exifFocal35 = null) {
 
     $("#loading").hidden = true;
     $("#result").hidden = false;
+    $("#export-html").hidden = false;
     setupStage();
     render();
   } catch (err) {
@@ -301,6 +303,7 @@ function showError(msg) {
   $("#analysis").hidden = false;
   $("#loading").hidden = true;
   $("#result").hidden = true;
+  $("#export-html").hidden = true;
   const e = $("#error"); e.textContent = msg; e.hidden = false;
 }
 
@@ -763,8 +766,11 @@ function renderList() {
       const needsVerify = (r.mediapipe_auto === false || r.mediapipe_auto === "partial")
         && editableKeys(m, state.P).some((k) => UNRELIABLE_KEYS.has(k) && !state.touched.has(k));
       const scoreTxt = state.mode === "smooth" ? `${s.score.toFixed(0)} баллов` : `Tier ${s.tier}`;
+      const pos = rangePercent(s.value, r, state.norm);
+      const barCls = r.tier_mode === "one_sided_diff" ? "range-bar onesided" : "range-bar";
       return `<div class="metric${act}${needsVerify ? " manual" : ""}" data-code="${r.code}">
         <div><div class="m-title">${m.ru}</div><div class="m-code">${r.code}</div></div>
+        <div class="range-wrap" title="Значение ${fmtVal(s.value, r.unit)} · идеал ${ideal}"><div class="${barCls}"><i class="range-thumb" style="left:${pos.toFixed(1)}%"></i></div></div>
         <div class="m-val"><b>${fmtVal(s.value, r.unit)}</b><small>идеал ${ideal}</small></div>
         <span class="tier t${s.tier}">${scoreTxt}</span>
         <div class="m-detail">${act ? legend(m, r, s) : ""}</div>
@@ -818,3 +824,121 @@ function renderWarnings() {
     : "";
   $("#warnings").innerHTML = (w.map((t) => `<div>${t}</div>`).join("") || `<div class="ok">Поза и выражение в порядке.</div>`) + hair + manualHint;
 }
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;" }[c]));
+
+function exportReportHtml() {
+  if (!state.scores || !state.result || !state.image) return;
+  const { sheet, scores, result } = state;
+  const normLabel = state.norm === "european" ? "Европа (looksmax.org 2441681, муж.)" : "Восточная Азия (муж.)";
+  const modeLabel = state.mode === "smooth" ? "Плавный балл" : "По тирам таблицы";
+  const now = new Date();
+  const dateStr = now.toISOString().slice(0, 10);
+  const stamp = now.toLocaleString("ru-RU");
+  const photoUrl = state.image.toDataURL("image/jpeg", 0.88);
+  const dash = (326.7 * (1 - scores.total / 100)).toFixed(2);
+  const warnsHtml = [...document.querySelectorAll("#warnings > div")].map((d) => {
+    const ok = d.classList.contains("ok");
+    return `<div class="w${ok ? " ok" : ""}">${esc(d.textContent)}</div>`;
+  }).join("");
+  const groupsHtml = Object.keys(GROUP_RU).map((g) => {
+    const s = scores.groupScores[g];
+    if (!s) return "";
+    return `<div class="sub"><div class="sub-top"><span>${esc(GROUP_RU[g])} · <small>${esc(GROUP_SUB[g])}</small></span><b>${s.avg.toFixed(0)} / 100</b></div><div class="bar"><i style="width:${s.avg.toFixed(1)}%"></i></div></div>`;
+  }).join("");
+  const listHtml = Object.keys(GROUP_RU).map((g) => {
+    const gs = scores.groupScores[g];
+    const rows = sheet.ratios.filter((r) => r.group === g).map((r) => {
+      const m = METRICS.find((x) => x.code === r.code);
+      const s = scores.perMetric[r.code];
+      const ideal = fmtRange(tiersFor(r, state.norm)[1], r.unit);
+      if (!s) {
+        return `<div class="row na"><div><b>${esc(m.ru)}</b><div class="code">${esc(r.code)}</div></div><div class="val"><small>${esc(m.na || m.naMsg || "нет данных")}</small></div><span class="tier na">—</span></div>`;
+      }
+      const pos = rangePercent(s.value, r, state.norm).toFixed(1);
+      const barCls = r.tier_mode === "one_sided_diff" ? "rbar onesided" : "rbar";
+      const badge = state.mode === "smooth" ? `${s.score.toFixed(0)} б.` : `Tier ${s.tier}`;
+      const pVals = (result.partVals[r.code] || []).map((v, idx) => {
+        const pt = m.parts[idx];
+        return `${esc(pt.label)} ${esc(pt.ru)}: ${isAngular(pt) ? v.toFixed(1) + "°" : v.toFixed(0) + " px"}`;
+      }).join(" · ");
+      return `<div class="row">
+        <div><b>${esc(m.ru)}</b><div class="code">${esc(r.code)} · ${esc(m.formulaText)}</div><div class="parts">${pVals}</div></div>
+        <div class="rwrap"><div class="${barCls}"><i style="left:${pos}%"></i></div></div>
+        <div class="val"><b>${esc(fmtVal(s.value, r.unit))}</b><small>идеал ${esc(ideal)}</small></div>
+        <span class="tier t${s.tier}">${esc(badge)}</span>
+      </div>`;
+    }).join("");
+    return `<div class="ghead"><h3>${esc(GROUP_RU[g])}</h3><span>${esc(GROUP_SUB[g])}${gs ? ` · ${gs.avg.toFixed(0)}/100` : ""}</span></div>${rows}`;
+  }).join("");
+
+  const html = `<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ayna — отчёт гармонии лица (${esc(dateStr)})</title>
+  <style>
+    :root{--ink:#18181b;--muted:#71717a;--soft:#a1a1aa;--line:#e4e4e7;--t1:#15803d;--t2:#4d7c0f;--t3:#a16207;--t4:#c2410c;--t5:#b91c1c}
+    *{box-sizing:border-box} body{margin:0;padding:32px 20px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:#f6f8fc;line-height:1.45}
+    .wrap{max-width:980px;margin:0 auto;display:grid;gap:20px}
+    .card{background:#fff;border:1px solid var(--line);border-radius:20px;padding:24px;box-shadow:0 6px 24px -12px rgba(24,24,27,.12)}
+    .head{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap}
+    .head h1{margin:0;font-size:28px;font-weight:600;letter-spacing:-.02em} .meta{color:var(--muted);font-size:13px;margin-top:4px}
+    .top{display:grid;grid-template-columns:240px 1fr;gap:24px;align-items:start}
+    .photo{width:100%;border-radius:14px;display:block;border:1px solid var(--line)}
+    .score-box{display:grid;grid-template-columns:auto 1fr;gap:24px;align-items:center}
+    .ring{position:relative;width:140px;height:140px} .ring svg{width:100%;height:100%;transform:rotate(-90deg)}
+    .ring .v{position:absolute;inset:0;display:grid;place-items:center;text-align:center} .ring .num{font-size:38px;font-weight:700;line-height:1} .ring .of{font-size:11px;color:var(--soft)}
+    .subs{display:grid;gap:12px} .sub-top{display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px} .sub-top small{color:var(--soft)}
+    .bar{height:6px;border-radius:99px;background:#f4f4f5;overflow:hidden} .bar i{display:block;height:100%;background:var(--ink);border-radius:99px}
+    .warns{display:grid;gap:6px;margin-top:16px} .w{font-size:13px;padding:9px 12px;border-radius:10px;background:#fff7ed;color:#9a3412} .w.ok{background:#f0fdf4;color:#166534}
+    .ghead{padding:18px 0 8px;display:flex;justify-content:space-between;align-items:baseline;border-bottom:1px solid var(--line)} .ghead h3{margin:0;font-size:18px} .ghead span{font-size:13px;color:var(--soft)}
+    .row{display:grid;grid-template-columns:minmax(180px,1.25fr) minmax(110px,1fr) auto auto;gap:14px;align-items:center;padding:12px 0;border-bottom:1px solid #f4f4f5}
+    .row.na{grid-template-columns:1fr auto auto;opacity:.65}
+    .code,.parts{font-size:12px;color:var(--soft)} .parts{margin-top:2px}
+    .rwrap{padding:4px 0} .rbar{position:relative;width:100%;height:7px;border-radius:999px;background:linear-gradient(90deg,rgba(217,139,139,.35) 0%,#d98b8b 8%,#d7a675 22%,#7fa88e 35%,#5f9a88 50%,#7fa88e 65%,#d7a675 78%,#d98b8b 92%,rgba(217,139,139,.35) 100%)}
+    .rbar.onesided{background:linear-gradient(90deg,rgba(95,154,136,.5) 0%,#5f9a88 6%,#7fa88e 32%,#d7a675 64%,#d98b8b 92%,rgba(217,139,139,.35) 100%)}
+    .rbar i{position:absolute;top:50%;transform:translate(-50%,-50%);width:14px;height:8px;border-radius:999px;background:#fff;border:1.5px solid #3f3f46}
+    .val{text-align:right;font-variant-numeric:tabular-nums} .val small{display:block;font-size:12px;color:var(--soft)}
+    .tier{min-width:70px;text-align:center;font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;color:#fff}
+    .tier.t1{background:var(--t1)}.tier.t2{background:var(--t2)}.tier.t3{background:var(--t3)}.tier.t4{background:var(--t4)}.tier.t5,.tier.t6,.tier.t7{background:var(--t5)}.tier.na{background:#f4f4f5;color:var(--soft)}
+    @media(max-width:720px){.top,.score-box{grid-template-columns:1fr}.row{grid-template-columns:1fr auto auto}.rwrap{grid-column:1/-1;order:4}}
+    @media print{body{background:#fff;padding:0}.card{box-shadow:none}}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card head">
+      <div><h1>Ayna — отчёт гармонии лица</h1><div class="meta">${esc(stamp)} · Норма: ${esc(normLabel)} · Режим: ${esc(modeLabel)}</div></div>
+      <div class="meta">Все 41 соотношение анфас</div>
+    </div>
+    <div class="card top">
+      <img class="photo" src="${photoUrl}" alt="Фото анализа">
+      <div>
+        <div class="score-box">
+          <div class="ring">
+            <svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" stroke="#f4f4f5" stroke-width="8" fill="none"/><circle cx="60" cy="60" r="52" stroke="#18181b" stroke-width="8" fill="none" stroke-linecap="round" stroke-dasharray="326.7" stroke-dashoffset="${dash}"/></svg>
+            <div class="v"><div><div class="num">${scores.total.toFixed(1)}</div><div class="of">из 100</div></div></div>
+          </div>
+          <div class="subs">${groupsHtml}</div>
+        </div>
+        <div class="warns">${warnsHtml}</div>
+      </div>
+    </div>
+    <div class="card">${listHtml}</div>
+  </div>
+</body>
+</html>`;
+  const blob = new Blob([html], { type: "text/html;charset=utf-8" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `ayna-report-${state.norm}-${dateStr}.html`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+$("#export-html").addEventListener("click", exportReportHtml);

@@ -305,9 +305,23 @@ footer .container { display: flex; justify-content: space-between; gap: 20px; fl
 .metric-group-title h3 { font-size: 20px; }
 .metric-group-title span { font-size: 13px; color: var(--soft); }
 .metric {
-  display: grid; grid-template-columns: 1fr auto auto; gap: 16px; align-items: center;
+  display: grid; grid-template-columns: minmax(150px, 1.15fr) minmax(110px, 1fr) auto auto; gap: 16px; align-items: center;
   padding: 13px 22px; border-top: 1px solid var(--line-soft); cursor: pointer;
   transition: background .15s;
+}
+.metric.na { cursor: default; opacity: .7; grid-template-columns: 1fr auto auto; }
+.range-wrap { display: flex; align-items: center; padding: 4px 0; }
+.range-bar {
+  position: relative; width: 100%; height: 7px; border-radius: 999px;
+  background: linear-gradient(90deg, rgba(217,139,139,.35) 0%, #d98b8b 8%, #d7a675 22%, #7fa88e 35%, #5f9a88 50%, #7fa88e 65%, #d7a675 78%, #d98b8b 92%, rgba(217,139,139,.35) 100%);
+}
+.range-bar.onesided {
+  background: linear-gradient(90deg, rgba(95,154,136,.5) 0%, #5f9a88 6%, #7fa88e 32%, #d7a675 64%, #d98b8b 92%, rgba(217,139,139,.35) 100%);
+}
+.range-thumb {
+  position: absolute; top: 50%; transform: translate(-50%, -50%);
+  width: 14px; height: 8px; border-radius: 999px;
+  background: #fff; border: 1.5px solid #3f3f46; box-shadow: 0 1px 3px rgba(24,24,27,.25);
 }
 .metric:hover, .metric.active { background: #f8fafc; }
 .metric .m-title { font-size: 15px; font-weight: 500; }
@@ -322,7 +336,6 @@ footer .container { display: flex; justify-content: space-between; gap: 20px; fl
 .tier.t1 { background: var(--t1); } .tier.t2 { background: var(--t2); } .tier.t3 { background: var(--t3); }
 .tier.t4 { background: var(--t4); } .tier.t5, .tier.t6, .tier.t7 { background: var(--t5); }
 .tier.na { background: #f4f4f5; color: var(--soft); font-weight: 500; }
-.metric.na { cursor: default; opacity: .7; }
 .metric .m-detail { grid-column: 1 / -1; font-size: 13px; color: var(--muted); display: none; }
 .metric.active .m-detail { display: block; }
 .metric.manual .m-code::after { content: " · проверь точки"; color: var(--t3); }
@@ -367,6 +380,10 @@ footer .container { display: flex; justify-content: space-between; gap: 20px; fl
   .list-panel { margin-top: 16px; }
   .nav-links { display: none; }
   section { padding: 80px 0; }
+}
+@media (max-width: 640px) {
+  .metric { grid-template-columns: 1fr auto auto; gap: 8px 12px; }
+  .metric .range-wrap { grid-column: 1 / -1; order: 4; padding: 2px 0 4px; }
 }
 @media (max-width: 560px) {
   .steps { grid-template-columns: 1fr; }

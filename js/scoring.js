@@ -106,3 +106,29 @@ export function fmtVal(v, unit) {
   const u = unit === "percent" || unit === "pct_diff" ? "%" : unit === "deg" ? "°" : "";
   return `${v.toFixed(digitsForUnit(unit))}${u}`;
 }
+
+export function rangePercent(x, r, norm = "asian") {
+  if (!Number.isFinite(x)) return 50;
+  const t = tiersFor(r, norm);
+  const clamp = (v) => Math.max(2, Math.min(98, v));
+  if (r.tier_mode === "one_sided_diff") {
+    if (x <= t[1].max) {
+      const span = t[1].max || 1;
+      return clamp(4 + (Math.max(0, x) / span) * 28);
+    }
+    const hi = t[6].max + Math.max(t[6].max - t[5].max, t[1].max * 0.5);
+    return clamp(32 + ((x - t[1].max) / Math.max(1e-6, hi - t[1].max)) * 66);
+  }
+  if (x >= t[1].min && x <= t[1].max) {
+    if (t[1].max === t[1].min) return 50;
+    return 35 + ((x - t[1].min) / (t[1].max - t[1].min)) * 30;
+  }
+  if (x < t[1].min) {
+    const step = Math.max(t[5].min - t[6].min, (t[1].max - t[1].min) * 0.25);
+    const lo = t[6].min - step;
+    return clamp(2 + ((x - lo) / Math.max(1e-6, t[1].min - lo)) * 33);
+  }
+  const step = Math.max(t[6].max - t[5].max, (t[1].max - t[1].min) * 0.25);
+  const hi = t[6].max + step;
+  return clamp(65 + ((x - t[1].max) / Math.max(1e-6, hi - t[1].max)) * 33);
+}
