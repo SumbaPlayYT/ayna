@@ -166,7 +166,7 @@
           <div class="panel photo-extra">
           <div class="profile-guide" id="profile-guide" hidden>
             <div class="pg-top">
-              <span class="eyebrow" id="pg-step">Точка 1 из 20</span>
+              <span class="eyebrow" id="pg-step">Точка 1 из 24</span>
               <div class="toggle" id="facing-toggle" aria-label="Направление профиля">
                 <button class="on" data-v="right">Лицом вправо →</button>
                 <button data-v="left">← Лицом влево</button>
@@ -174,8 +174,8 @@
             </div>
             <div class="pg-body">
               <div>
-                <div class="pg-title" id="pg-title">Порион (козелок)</div>
-                <div class="pg-sub" id="pg-hint">Верхний край козелка / слухового прохода</div>
+                <div class="pg-title" id="pg-title">Порион FH (верх прохода)</div>
+                <div class="pg-sub" id="pg-hint">Верхний край костного слухового прохода (чуть выше козелка)</div>
               </div>
               <div class="pg-actions">
                 <button class="link-btn" id="pg-prev">Назад</button>
@@ -183,7 +183,21 @@
                 <button class="btn small" id="pg-done">Готово</button>
               </div>
             </div>
-            <div class="bar"><i id="pg-bar" style="width:5%"></i></div>
+            <div class="bar"><i id="pg-bar" style="width:4%"></i></div>
+          </div>
+          <div class="profile-align" id="profile-align" hidden>
+            <div class="align-top">
+              <div class="toggle" id="align-toggle" aria-label="Горизонталь выравнивания головы">
+                <button class="on" data-v="fh">По Франкфурту (FH)</button>
+                <button data-v="nhp">Горизонт фото (NHP)</button>
+              </div>
+              <span class="align-val" id="align-val">FH: +0.0°</span>
+            </div>
+            <div class="align-slider-row">
+              <span style="font-size:12px;color:var(--muted)">Доводка наклона</span>
+              <input type="range" id="tilt-slider" min="-25" max="25" step="0.5" value="0" aria-label="Доводка наклона головы">
+              <button class="link-btn" id="tilt-reset">0°</button>
+            </div>
           </div>
           <p class="hint" id="stage-hint">Жёлтые точки — все точки выбранного замера. Наведи, чтобы увидеть название; перетащи, если стоит неточно (появится лупа) — баллы пересчитаются сразу. Стрелки ‹ › или ← → на клавиатуре листают метрики. Приблизить: кнопка +, двойной клик, щипок пальцами или Ctrl + колесо; приближенное фото двигается перетаскиванием.</p>
           <div class="warn" id="warnings"></div>
@@ -234,7 +248,7 @@
       </div>
       <div class="steps">
         <div class="step reveal"><span class="num">01</span><h3>Фото</h3><p>Анфас или строгий профиль 90° без наклона головы. Лучше снимать с 1.5 м+ — близкое селфи искажает нос.</p></div>
-        <div class="step reveal"><span class="num">02</span><h3>Разметка</h3><p>Анфас размечается нейросетью (478 точек); в профиле — удобный пошаговый клик по 20 точкам с лупой и зумом 6×.</p></div>
+        <div class="step reveal"><span class="num">02</span><h3>Разметка</h3><p>Анфас размечается нейросетью (478 точек); в профиле — пошаговая разметка 24 точек с выравниванием по Франкфурту или NHP и лупой.</p></div>
         <div class="step reveal"><span class="num">03</span><h3>Поправка</h3><p>Линию волос, углы челюсти и порион можно подправить руками за пару секунд — расчёт пересчитается мгновенно.</p></div>
         <div class="step reveal"><span class="num">04</span><h3>Отчёт</h3><p>Балл из 100, три группы метрик, градиентная шкала отклонений и экспорт полного отчёта в автономный HTML.</p></div>
       </div>

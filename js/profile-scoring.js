@@ -114,21 +114,34 @@ function smoothNumericPoints(v, metric, gender, factor) {
   return knots[knots.length - 1][1];
 }
 
+export const MANUAL_TIER_CODES = new Set([
+  "ORBITAL_VECTOR", "E_LINE", "H_LINE", "S_LINE", "BURSTONE", "RECESSION_FH", "GONION_MOUTH",
+]);
+
+export const QUAL_TIER_LABELS = {
+  ORBITAL_VECTOR: ["Положительный", "Слегка положит.", "Нейтральный", "Слегка отриц.", "Отрицательный"],
+  E_LINE: ["UL −4, LL −2 / ~50%", "Отклонение >25%", "Касается / выступает"],
+  H_LINE: ["Н. губа касается", "Слегка позади", "Пересекает / далеко"],
+  S_LINE: ["Обе на линии", "Одна позади", "Выступает / далеко"],
+  BURSTONE: ["LL:UL ~63%", "На равной дист.", "Впереди / позади"],
+  RECESSION_FH: ["На надбровье+", "Чуть не достаёт", "Умерен. рецессия", "Сильная рецессия"],
+  GONION_MOUTH: ["Ниже губ", "На уровне губ", "Чуть выше губ", "Сильно выше"],
+};
+
 function qualitativeSummary(metric, tier) {
-  const txt = metric.male_tiers[tier - 1] || "";
-  if (metric.code === "ORBITAL_VECTOR") {
-    return ["Положительный", "Слегка положит.", "Нейтральный", "Слегка отриц.", "Отрицательный"][tier - 1] || txt;
-  }
-  return txt;
+  const arr = QUAL_TIER_LABELS[metric.code];
+  if (arr && arr[tier - 1]) return arr[tier - 1];
+  return metric.male_tiers[tier - 1] || "";
 }
 
-export function scoreProfileMetric(rawVal, metric, mode = "tiers", gender = "male", factor = 0.93) {
+export function scoreProfileMetric(rawVal, metric, mode = "tiers", gender = "male", factor = 0.93, manualTier = null) {
   if (rawVal == null) return null;
   const maxPoints = metric.scores[0];
   const maxTier = metric.scores.length;
 
   if (typeof rawVal === "object") {
-    const tier = Math.max(1, Math.min(maxTier, rawVal.tier || maxTier));
+    const hasManual = Number.isInteger(manualTier) && manualTier >= 1 && manualTier <= maxTier;
+    const tier = hasManual ? manualTier : Math.max(1, Math.min(maxTier, rawVal.tier || maxTier));
     const points = effectiveTierScore(metric, tier - 1, factor);
     const score100 = Math.max(0, (points / maxPoints) * 100);
     return {
@@ -139,7 +152,8 @@ export function scoreProfileMetric(rawVal, metric, mode = "tiers", gender = "mal
       points,
       maxPoints,
       score100,
-      label: rawVal.label || qualitativeSummary(metric, tier),
+      manual: hasManual,
+      label: hasManual ? qualitativeSummary(metric, tier) : (rawVal.label || qualitativeSummary(metric, tier)),
     };
   }
 
@@ -161,7 +175,7 @@ export function scoreProfileMetric(rawVal, metric, mode = "tiers", gender = "mal
   };
 }
 
-export function scoreProfileAll(values, sheet, mode = "tiers", gender = "male") {
+export function scoreProfileAll(values, sheet, mode = "tiers", gender = "male", manualTiers = {}) {
   const factor = sheet.scoring_model.mid_tier_positive_factor ?? 0.93;
   const size = {};
   for (const m of sheet.metrics) size[m.group] = (size[m.group] || 0) + 1;
@@ -173,7 +187,8 @@ export function scoreProfileAll(values, sheet, mode = "tiers", gender = "male") 
 
   for (const m of sheet.metrics) {
     const raw = values[m.code];
-    const entry = scoreProfileMetric(raw, m, mode, gender, factor);
+    const override = MANUAL_TIER_CODES.has(m.code) ? manualTiers[m.code] : null;
+    const entry = scoreProfileMetric(raw, m, mode, gender, factor, override);
     perMetric[m.code] = entry;
     if (!entry) continue;
     earnedSum += entry.points;

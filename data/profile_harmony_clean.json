@@ -1,5 +1,5 @@
 {
-  "version": "1.0.0-clean",
+  "version": "2.0.0-hybrid",
   "date": "2026-12-08",
   "source": "rizzaqu.github.io/site/ (27 profile metrics) + faceiqlabs.com/llms-full.txt & custom-mathematically-perfect-male-face.md",
   "norm_baseline": "western_european",
@@ -72,7 +72,7 @@
         "99-102 ; 138-141",
         "<99 ; >141"
       ],
-      "formula": "Angle between ear-notch-upper-gonion and chin-bottom-lower-gonion directions",
+      "formula": "Angle at constructed gonion (intersection of tragus-ramus tangent and jaw-lower-menton tangent)",
       "faceiq_male_ideal": "115.0-121.0",
       "asian_note": "У восточноазиатов чаще шире жевательные мышцы и мягче дуга челюсти; слишком острый угол <105° в Азии нередко воспринимается тяжело."
     },
@@ -150,7 +150,7 @@
         "10-11 ; 31-35",
         "<10 ; >35"
       ],
-      "formula": "Acute angle of the constructed lower jaw-border line against Frankfort horizontal",
+      "formula": "Signed angle of constructed mandibular line (gonionApex -> menton) against active horizontal (FH or NHP)",
       "faceiq_male_ideal": "15.0-22.0",
       "asian_note": "По цефалометрии Штайнера у казахов отмечен выраженный половой диморфизм по наклону нижнечелюстной плоскости (GoGn-SN)."
     },
@@ -245,7 +245,7 @@
         "0.41-0.44 ; 0.92-0.95",
         "<0.41 ; >0.95"
       ],
-      "formula": "Tragus-to-jaw-line-intersection length / intersection-to-chin length",
+      "formula": "Tragus-to-constructed-gonion length / constructed-gonion-to-chin-vertical (pogonion x) length",
       "faceiq_male_ideal": "0.62-0.75",
       "asian_note": "В Восточной Азии допускается более мягкий баланс ветви и тела челюсти при овальной линии нижней трети."
     },
@@ -415,7 +415,7 @@
         "Slightly negative",
         "Negative"
       ],
-      "formula": "(Orbitale x - corneal-apex x) in oriented side image; >0 = positive",
+      "formula": "(Cheek-orbital x - corneal-apex x) in oriented side image; >0 = positive",
       "faceiq_male_ideal": "1.00-10.00 mm",
       "asian_note": "Определяется положением подглазничного края относительно роговицы; положительный/нейтральный вектор снижает провисание под глазами."
     },
@@ -477,7 +477,7 @@
         "0.45-0.50 ; 0.65-0.70",
         "<0.45 ; >0.70"
       ],
-      "formula": "Horizontal subalare-to-tip projection / tip-to-extended-dorsum length (Goode ratio)",
+      "formula": "Euclidean subalare-to-tip distance / nasion-to-tip distance",
       "faceiq_male_ideal": "0.58-0.65",
       "asian_note": "У восточноазиатов природная проекция носа обычно ниже европейских 0.55-0.68."
     },
@@ -637,7 +637,7 @@
         "Moderate jaw recession",
         "Severe recession / bird-like profile"
       ],
-      "formula": "(Pogonion x - nasion x) in Frankfort-oriented side image",
+      "formula": "(Pogonion x - glabella x) in oriented side image relative to brow ridge",
       "faceiq_male_ideal": "1.50-15.00 mm",
       "asian_note": null
     },
@@ -664,7 +664,7 @@
         "Slightly above the mouth closure",
         "Significantly above"
       ],
-      "formula": "Vertical difference (constructed gonion y - mouth-corner y) in Frankfort-oriented image",
+      "formula": "Vertical difference (constructed gonion y - stomion y) in oriented image",
       "faceiq_male_ideal": "15.00-45.00 mm",
       "asian_note": null
     },
@@ -772,7 +772,7 @@
         "65-70 ; 125-130",
         "<65 ; >130"
       ],
-      "formula": "Rizza: angle between nasal dorsum tangent and columella tangent (FaceIQ variant: supratip -> pronasale -> infratip, ideal 128.5-138.5)",
+      "formula": "Angle: supratip -> pronasale -> columella breakpoint",
       "faceiq_male_ideal": "128.5-138.5 (supratip-pronasale-infratip)",
       "asian_note": "Важно не путать две разных конструкции (касательные Rizza 90-105° vs 3-точечный угол FaceIQ 128.5-138.5°)."
     },
@@ -838,7 +838,7 @@
         "0.255-0.29 ; 0.70-0.735",
         "<0.255 ; >0.735"
       ],
-      "formula": "Subnasale-to-menton length / horizontal jaw width at stomion level (subnasale-menton line to posterior jaw/gonion x)",
+      "formula": "Subnasale-to-menton length / horizontal jaw width at stomion level to posterior ramus line (tragus -> gonionApex)",
       "faceiq_male_ideal": null,
       "asian_note": null
     },
