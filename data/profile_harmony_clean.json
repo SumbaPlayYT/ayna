@@ -774,7 +774,7 @@
       ],
       "formula": "Angle: supratip -> pronasale -> columella breakpoint",
       "faceiq_male_ideal": "128.5-138.5 (supratip-pronasale-infratip)",
-      "asian_note": "Важно не путать две разных конструкции (касательные Rizza 90-105° vs 3-точечный угол FaceIQ 128.5-138.5°)."
+      "asian_note": "Важно не путать две разных конструкции угла кончика носа: по касательным (90–105°) и по 3 точкам (128.5–138.5°)."
     },
     {
       "code": "NBSA_SNA",

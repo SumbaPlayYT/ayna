@@ -1331,7 +1331,7 @@ function renderWarnings() {
     const guideNote = state.profileGuide.placed.size < PROFILE_POINTS.length
       ? `<div>Размечено ${state.profileGuide.placed.size} из ${PROFILE_POINTS.length} точек вручную — нетронутые точки стоят на базовом шаблоне.</div>`
       : `<div class="ok">Все ${PROFILE_POINTS.length} точки профиля размечены.</div>`;
-    const normNote = info("Профиль оценивается по европейским тирам Rizza (муж. / жен.). Готовых азиатских 7-тировых таблиц профиля не существует — сдвиги для Азии указаны справочно в карточке каждой метрики.");
+    const normNote = info("Профиль оценивается по европейским нормам (муж. / жен.). Готовых азиатских 7-тировых таблиц профиля не существует — сдвиги для Азии указаны справочно в карточке каждой метрики.");
     $("#warnings").innerHTML = w.map((t) => `<div>${t}</div>`).join("") + alignInfo + guideNote + normNote;
     return;
   }
@@ -1378,8 +1378,8 @@ function exportReportHtml() {
   const { scores, result } = state;
   const { names: gNames, subs: gSubs } = groupsForView();
   const normLabel = isP
-    ? `Только европейские нормы (Rizza, ${state.gender === "female" ? "жен." : "муж."}) · Выравнивание: ${state.profileAlign === "fh" ? "FH" : "NHP"} (${result.appliedDeg >= 0 ? "+" : ""}${result.appliedDeg.toFixed(1)}°)`
-    : (state.norm === "european" ? "Европа (looksmax.org 2441681, муж.)" : "Восточная Азия (муж.)");
+    ? `Только европейские нормы (${state.gender === "female" ? "жен." : "муж."}) · Выравнивание: ${state.profileAlign === "fh" ? "FH" : "NHP"} (${result.appliedDeg >= 0 ? "+" : ""}${result.appliedDeg.toFixed(1)}°)`
+    : (state.norm === "european" ? "Европа (муж.)" : "Восточная Азия (муж.)");
   const modeLabel = state.mode === "smooth" ? "Плавный балл" : "По тирам таблицы";
   const now = new Date();
   const dateStr = now.toISOString().slice(0, 10);
@@ -1456,7 +1456,7 @@ function exportReportHtml() {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Ayna — отчёт гармонии лица (${esc(dateStr)})</title>
+  <title>Отчёт гармонии лица (${esc(dateStr)})</title>
   <style>
     :root{--ink:#18181b;--muted:#71717a;--soft:#a1a1aa;--line:#e4e4e7;--t1:#15803d;--t2:#4d7c0f;--t3:#a16207;--t4:#c2410c;--t5:#b91c1c}
     *{box-sizing:border-box} body{margin:0;padding:32px 20px;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;color:var(--ink);background:#f6f8fc;line-height:1.45}
@@ -1489,7 +1489,7 @@ function exportReportHtml() {
 <body>
   <div class="wrap">
     <div class="card head">
-      <div><h1>Ayna — отчёт гармонии лица</h1><div class="meta">${esc(stamp)} · Норма: ${esc(normLabel)} · Режим: ${esc(modeLabel)}</div></div>
+      <div><h1>Отчёт гармонии лица</h1><div class="meta">${esc(stamp)} · Норма: ${esc(normLabel)} · Режим: ${esc(modeLabel)}</div></div>
       <div class="meta">${esc(viewBadge)}</div>
     </div>
     <div class="card top">
@@ -1513,7 +1513,7 @@ function exportReportHtml() {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `ayna-report-${fileSuffix}-${dateStr}.html`;
+  a.download = `harmony-report-${fileSuffix}-${dateStr}.html`;
   document.body.appendChild(a);
   a.click();
   a.remove();
