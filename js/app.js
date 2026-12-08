@@ -223,7 +223,7 @@ $("#reset-points").addEventListener("click", () => {
   }
   render();
 });
-const clonePts = (P) => Object.fromEntries(Object.entries(P).map(([k, p]) => [k, { x: p.x, y: p.y }]));
+const clonePts = (P) => Object.fromEntries(Object.entries(P || {}).map(([k, p]) => [k, p ? { x: p.x, y: p.y } : p]));
 
 function saveSession() {
   if (!state.image || !state.P) return;
@@ -452,6 +452,8 @@ async function analyze(src, exifFocal35 = null) {
   $("#error").hidden = true;
   $("#loading").hidden = false;
   state.exifFocal35 = exifFocal35;
+  state.result = null;
+  state.scores = null;
   state.touched.clear();
   state.profileGuide = { active: false, step: 0, placed: new Set() };
   syncViewChrome();
@@ -511,6 +513,8 @@ async function analyzeProfile(src, exifFocal35 = null) {
   $("#loading").hidden = false;
   setLoading("Готовлю разметку профиля…");
   state.exifFocal35 = exifFocal35;
+  state.result = null;
+  state.scores = null;
   state.touched.clear();
   state.landmarks = null;
   state.blend = null;
@@ -750,7 +754,8 @@ function handleLabel(key) {
 
 function placeHandles() {
   document.querySelectorAll("#stage .handle").forEach((h) => {
-    const p = state.P[h.dataset.key];
+    const p = state.P?.[h.dataset.key];
+    if (!p) return;
     h.style.left = `${(p.x / state.W) * 100}%`;
     h.style.top = `${(p.y / state.H) * 100}%`;
   });
@@ -758,6 +763,7 @@ function placeHandles() {
 
 // Magnifier above the finger/cursor while dragging, so small zones (eyelids, lips) can be hit.
 function showLoupe(p) {
+  if (!p) { loupe.hidden = true; return; }
   const r = canvas.getBoundingClientRect();
   const k = state.W / r.width;
   // Magnify relative to what is on screen; when the photo is already zoomed in, the loupe adds
@@ -865,7 +871,8 @@ function drawProfile() {
 
   const m = PROFILE_METRICS.find((x) => x.code === state.active);
   if (!m || m.na) return;
-  const { Q, unrot, dir } = state.result;
+  const { Q, unrot, dir } = state.result || {};
+  if (!Q?.porion || !Q?.orbitale) return;
   const vals = state.result.partVals[m.code];
   ctx.fillStyle = "rgba(10,10,14,.18)"; ctx.fillRect(0, 0, W, H);
   // Subtle Frankfort Horizontal reference line for profile alignment clarity.
@@ -922,7 +929,8 @@ function draw() {
 
   const m = METRICS.find((x) => x.code === state.active);
   if (!m || m.na) return;
-  const { Q, unrot } = state.result;
+  const { Q, unrot } = state.result || {};
+  if (!Q?.zygA || !Q?.zygB) return;
   const faceW = Math.abs(Q.zygB.x - Q.zygA.x);
   const vals = state.result.partVals[m.code];
   const sideSeen = {}, sharedRulers = [];
