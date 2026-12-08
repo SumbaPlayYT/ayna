@@ -1,0 +1,820 @@
+// Ayna — UI: photo in, landmarks, draggable points, report out. Everything runs in the browser.
+import { METRICS, POINT_RU, SELFIE_SENSITIVE, UNRELIABLE_KEYS, extractPoints, computeAll, partGeometry, isAngular, editableKeys } from "./metrics.js";
+import { loadSheet, scoreAll, tiersFor, fmtRange, fmtVal } from "./scoring.js";
+
+const MP_VERSION = "0.10.14";
+const MP_BASE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}`;
+const FACE_MODEL = "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task";
+const HAIR_MODEL = "https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_multiclass_256x256/float32/latest/selfie_multiclass_256x256.tflite";
+const MAX_SIDE = 1400;
+
+const GROUP_RU = { MIR: "Главные", RWHI: "Высокая важность", LIR: "Дополнительные" };
+const GROUP_SUB = { MIR: "45% балла", RWHI: "40% балла", LIR: "15% балла" };
+// Part colours: A white, B sky, C amber, D green, angles rose / violet.
+const COLORS = { A: "#ffffff", B: "#7dd3fc", C: "#fcd34d", D: "#86efac", "∠": "#fda4af", "∠1": "#fda4af", "∠2": "#c4b5fd" };
+const LOUPE_ZOOM = 3;
+
+const $ = (s) => document.querySelector(s);
+const state = {
+  sheet: null, vision: null, files: null, landmarker: null, segmenter: null,
+  image: null, W: 0, H: 0, landmarks: null, P: null, P0: null, result: null, scores: null,
+  mode: "tiers", norm: "asian", overlay: "lines", active: "ESR", handles: true, blend: null, hairAuto: false,
+  hairManual: false, pose: null, objectURL: null, foreheadCut: false,
+  touched: new Set(), exifFocal35: null,
+};
+window.__ayna = state; // handy for debugging in the console
+
+// ---------- reveal on scroll ----------
+const io = new IntersectionObserver((es) => es.forEach((e) => e.isIntersecting && e.target.classList.add("in")), { threshold: 0.12 });
+document.querySelectorAll(".reveal").forEach((el) => io.observe(el));
+
+// ---------- inputs ----------
+const fileInput = $("#file");
+document.querySelectorAll("[data-pick]").forEach((b) => b.addEventListener("click", (e) => { e.preventDefault(); fileInput.click(); }));
+fileInput.addEventListener("change", () => fileInput.files[0] && handleFile(fileInput.files[0]));
+const drop = $("#drop");
+["dragenter", "dragover"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+["dragleave", "drop"].forEach((t) => drop.addEventListener(t, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
+drop.addEventListener("drop", (e) => { const f = e.dataTransfer.files[0]; if (f) handleFile(f); });
+drop.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fileInput.click(); } });
+$("#demo").addEventListener("click", () => analyze("assets/demo-face.jpg"));
+$("#back").addEventListener("click", goHome);
+document.querySelector("[data-home]").addEventListener("click", (e) => { e.preventDefault(); goHome(); });
+
+async function readExifFocal35(file) {
+  try {
+    const buf = await file.slice(0, 131072).arrayBuffer();
+    const dv = new DataView(buf);
+    if (dv.byteLength < 12 || dv.getUint16(0, false) !== 0xFFD8) return null;
+    for (let pos = 2; pos + 4 <= dv.byteLength;) {
+      const m = dv.getUint16(pos, false);
+      if ((m & 0xFF00) !== 0xFF00 || m === 0xFFDA || m === 0xFFD9) break;
+      const len = dv.getUint16(pos + 2, false);
+      if (len < 2) break;
+      if (m === 0xFFE1 && pos + 10 <= dv.byteLength && dv.getUint32(pos + 4, false) === 0x45786966 && dv.getUint16(pos + 8, false) === 0x0000) {
+        const tiff = pos + 10;
+        const le = dv.getUint16(tiff, false) === 0x4949;
+        if (dv.getUint16(tiff + 2, le) !== 0x002A) return null;
+        const findTag = (off, tag) => {
+          if (off + 2 > dv.byteLength) return null;
+          const n = dv.getUint16(off, le);
+          for (let i = 0; i < n; i++) {
+            const e = off + 2 + i * 12;
+            if (e + 12 > dv.byteLength) break;
+            if (dv.getUint16(e, le) === tag) return e;
+          }
+          return null;
+        };
+        const exifPtr = findTag(tiff + dv.getUint32(tiff + 4, le), 0x8769);
+        if (!exifPtr) return null;
+        const f35 = findTag(tiff + dv.getUint32(exifPtr + 8, le), 0xA405);
+        if (!f35) return null;
+        const val = dv.getUint16(f35 + 8, le);
+        return val > 0 && val < 1000 ? val : null;
+      }
+      pos += 2 + len;
+    }
+  } catch {}
+  return null;
+}
+
+async function handleFile(f) {
+  if (!f.type.startsWith("image/")) return showError("Это не изображение. Загрузи фото в JPG или PNG.");
+  if (state.objectURL) URL.revokeObjectURL(state.objectURL); // free the previous photo
+  state.objectURL = URL.createObjectURL(f);
+  const focal = await readExifFocal35(f);
+  analyze(state.objectURL, focal);
+  fileInput.value = "";
+}
+
+function goHome() {
+  $("#analysis").hidden = true;
+  $("#home").hidden = false;
+  window.scrollTo({ top: 0, behavior: "smooth" });
+}
+
+// ---------- toggles ----------
+function bindToggle(sel, key, after) {
+  const el = $(sel);
+  el.addEventListener("click", (e) => {
+    const b = e.target.closest("button"); if (!b) return;
+    el.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+    state[key] = b.dataset.v;
+    after();
+  });
+}
+bindToggle("#norm-toggle", "norm", () => render());
+bindToggle("#mode-toggle", "mode", () => render());
+bindToggle("#overlay-toggle", "overlay", () => { buildHandles(); draw(); });
+$("#handles-toggle").addEventListener("click", () => {
+  state.handles = !state.handles;
+  $("#stage").classList.toggle("hide-handles", !state.handles);
+  $("#handles-toggle").textContent = state.handles ? "Скрыть точки" : "Показать точки";
+});
+$("#reset-points").addEventListener("click", () => {
+  if (!state.P0) return;
+  state.P = clonePts(state.P0);
+  state.hairManual = false;
+  state.touched.clear();
+  placeHandles();
+  render();
+});
+const clonePts = (P) => Object.fromEntries(Object.entries(P).map(([k, p]) => [k, { x: p.x, y: p.y }]));
+
+// ---------- MediaPipe ----------
+async function getVision() {
+  if (!state.vision) {
+    state.vision = await import(`${MP_BASE}/vision_bundle.mjs`);
+    state.files = await state.vision.FilesetResolver.forVisionTasks(`${MP_BASE}/wasm`);
+  }
+  return state.vision;
+}
+
+async function withDelegate(make) {
+  try { return await make("GPU"); } catch { return await make("CPU"); }
+}
+
+async function getLandmarker() {
+  if (state.landmarker) return state.landmarker;
+  setLoading("Загружаю модель разметки лица… (один раз)");
+  const { FaceLandmarker } = await getVision();
+  state.landmarker = await withDelegate((delegate) => FaceLandmarker.createFromOptions(state.files, {
+    baseOptions: { modelAssetPath: FACE_MODEL, delegate },
+    runningMode: "IMAGE", numFaces: 2, outputFaceBlendshapes: true, outputFacialTransformationMatrixes: true,
+  }));
+  return state.landmarker;
+}
+
+async function getSegmenter() {
+  if (state.segmenter) return state.segmenter;
+  const { ImageSegmenter } = await getVision();
+  state.segmenter = await withDelegate((delegate) => ImageSegmenter.createFromOptions(state.files, {
+    baseOptions: { modelAssetPath: HAIR_MODEL, delegate },
+    runningMode: "IMAGE", outputCategoryMask: true, outputConfidenceMasks: false,
+  }));
+  return state.segmenter;
+}
+
+// Hairline, method 1 (dark hair): walk up the forehead axis and find where brightness falls
+// halfway from forehead skin to hair. Checked on the demo composite: lands at y≈165, which is
+// where the forehead visibly turns into hair (the hair segmenter put it ~60px too high there).
+function hairlineByContrast(img, lm, W, H) {
+  const ctx2 = img.getContext("2d", { willReadFrequently: true });
+  const g = { x: lm[9].x * W, y: lm[9].y * H }, top = { x: lm[10].x * W, y: lm[10].y * H };
+  const len = Math.hypot(top.x - g.x, top.y - g.y);
+  const up = { x: (top.x - g.x) / len, y: (top.y - g.y) / len }, side = { x: -up.y, y: up.x };
+  const ipd = Math.hypot((lm[473].x - lm[468].x) * W, (lm[473].y - lm[468].y) * H);
+  const lum = (x, y) => {
+    x = Math.round(x); y = Math.round(y);
+    if (x < 1 || y < 1 || x >= W - 1 || y >= H - 1) return null;
+    const d = ctx2.getImageData(x - 1, y - 1, 3, 3).data; let s = 0;
+    for (let i = 0; i < 36; i += 4) s += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+    return s / 9;
+  };
+  const hits = [];
+  for (const k of [-0.2, 0, 0.2]) {
+    const sx = g.x + side.x * ipd * k, sy = g.y + side.y * ipd * k;
+    const prof = [];
+    for (let t = len * 0.4; t < len * 2.4; t += 1) { const v = lum(sx + up.x * t, sy + up.y * t); if (v == null) break; prof.push([t, v]); }
+    if (prof.length < 20) continue;
+    // Smooth, then skin = median of the lower forehead stretch, hair = darkest above it.
+    const sm = prof.map((_, i) => { let s = 0, n = 0; for (let j = Math.max(0, i - 4); j <= Math.min(prof.length - 1, i + 4); j++) { s += prof[j][1]; n++; } return [prof[i][0], s / n]; });
+    const skinVals = sm.filter(([t]) => t <= len * 0.9).map(([, v]) => v).sort((a, b) => a - b);
+    if (!skinVals.length) continue;
+    const skin = skinVals[Math.floor(skinVals.length / 2)];
+    const hair = Math.min(...sm.map(([, v]) => v));
+    if (skin - hair < 35) continue; // not enough contrast (light hair, bald, hat)
+    // Closer to the hair tone than the midpoint: the hairline is where hair is clearly present,
+    // not where the forehead starts to shade (midpoint landed ~15px low on the demo face).
+    const thr = hair + (skin - hair) * 0.35;
+    const hit = sm.find(([t, v]) => t > len * 0.9 && v < thr);
+    if (hit) hits.push(hit[0]);
+  }
+  if (hits.length < 2) return null;
+  hits.sort((a, b) => a - b);
+  const t = hits[Math.floor(hits.length / 2)];
+  return { x: g.x + up.x * t, y: g.y + up.y * t };
+}
+
+// Hairline, method 2 (fallback): walk up until the hair class of the segmentation mask starts.
+// Three columns (midline and ±15% of the eye distance), median of the hits.
+async function findHairline(img, lm, W, H) {
+  const byContrast = hairlineByContrast(img, lm, W, H);
+  if (byContrast) return byContrast;
+  try {
+    const seg = await getSegmenter();
+    const res = seg.segment(img);
+    const mask = res.categoryMask;
+    const mw = mask.width, mh = mask.height;
+    const data = mask.getAsUint8Array();
+    const at = (x, y) => {
+      const mx = Math.round((x / W) * mw), my = Math.round((y / H) * mh);
+      if (mx < 0 || my < 0 || mx >= mw || my >= mh) return -1;
+      return data[my * mw + mx];
+    };
+    const g = { x: lm[9].x * W, y: lm[9].y * H }, top = { x: lm[10].x * W, y: lm[10].y * H };
+    const len = Math.hypot(top.x - g.x, top.y - g.y);
+    const up = { x: (top.x - g.x) / len, y: (top.y - g.y) / len };
+    const side = { x: -up.y, y: up.x };
+    const ipd = Math.hypot((lm[473].x - lm[468].x) * W, (lm[473].y - lm[468].y) * H);
+    const hits = [];
+    for (const k of [-0.15, 0, 0.15]) {
+      const sx = g.x + side.x * ipd * k, sy = g.y + side.y * ipd * k;
+      let run = 0;
+      for (let t = len * 0.5; t < len * 2.6; t += 1) {
+        const c = at(sx + up.x * t, sy + up.y * t);
+        if (c === 1) { run++; if (run >= 4) { hits.push(t - 3); break; } } else run = 0;
+      }
+    }
+    mask.close?.();
+    if (hits.length < 2) return null;
+    hits.sort((a, b) => a - b);
+    const t = hits[Math.floor(hits.length / 2)];
+    return { x: g.x + up.x * t, y: g.y + up.y * t };
+  } catch (e) {
+    console.warn("Hairline segmentation failed", e);
+    return null;
+  }
+}
+
+function loadImage(src) {
+  return new Promise((res, rej) => {
+    const img = new Image();
+    img.onload = () => res(img);
+    img.onerror = () => rej(new Error("Не удалось открыть фото"));
+    img.src = src;
+  });
+}
+
+async function analyze(src, exifFocal35 = null) {
+  $("#home").hidden = true;
+  $("#analysis").hidden = false;
+  $("#result").hidden = true;
+  $("#error").hidden = true;
+  $("#loading").hidden = false;
+  state.exifFocal35 = exifFocal35;
+  state.touched.clear();
+  window.scrollTo({ top: 0 });
+  try {
+    if (!state.sheet) state.sheet = await loadSheet();
+    const img = await loadImage(src);
+    const k = Math.min(1, MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    state.image = c; state.W = c.width; state.H = c.height;
+
+    const lm = await getLandmarker();
+    setLoading("Размечаю 478 точек лица…");
+    await new Promise((r) => setTimeout(r, 30));
+    const out = lm.detect(c);
+    if (!out.faceLandmarks || !out.faceLandmarks.length) throw new Error("Лицо не найдено. Нужно фото анфас, где лицо видно целиком.");
+    let best = 0, bestW = -1;
+    out.faceLandmarks.forEach((f, i) => { const xs = f.map((p) => p.x); const w = Math.max(...xs) - Math.min(...xs); if (w > bestW) { bestW = w; best = i; } });
+    state.landmarks = out.faceLandmarks[best];
+    state.blend = out.faceBlendshapes?.[best]?.categories || null;
+    state.multi = out.faceLandmarks.length > 1;
+    state.pose = poseFromMatrix(out.facialTransformationMatrixes?.[best]?.data);
+
+    setLoading("Ищу линию роста волос…");
+    const hair = await findHairline(c, state.landmarks, state.W, state.H);
+    state.hairAuto = !!hair;
+    state.hairManual = false;
+    state.P = extractPoints(state.landmarks, state.W, state.H, hair);
+    state.P0 = clonePts(state.P);
+    state.foreheadCut = foreheadCropped(state.landmarks, state.H, hair);
+    state.active = "ESR";
+
+    $("#loading").hidden = true;
+    $("#result").hidden = false;
+    setupStage();
+    render();
+  } catch (err) {
+    console.error(err);
+    showError(err.message || "Что-то пошло не так при анализе.");
+  }
+}
+
+function setLoading(t) { $("#loading-text").textContent = t; }
+function showError(msg) {
+  $("#home").hidden = true;
+  $("#analysis").hidden = false;
+  $("#loading").hidden = true;
+  $("#result").hidden = true;
+  const e = $("#error"); e.textContent = msg; e.hidden = false;
+}
+
+// ---------- pose and framing ----------
+// Facial transformation matrix (column-major 4×4, OpenGL coords: +X horizontal, +Y up, +Z toward viewer).
+// The face's forward axis is column 2 (d[8..10] = [fx, fy, fz]): fy > 0 means chin tilted up
+// ("запрокинута"), fy < 0 means chin tilted down ("опущена").
+function poseFromMatrix(d) {
+  if (!d || d.length < 16) return null;
+  const fx = d[8], fy = d[9], fz = d[10];
+  return {
+    yaw: (Math.atan2(fx, fz) * 180) / Math.PI,
+    pitch: (Math.atan2(fy, Math.hypot(fx, fz)) * 180) / Math.PI,
+  };
+}
+
+// Forehead cut off by the frame: no hairline found and the estimated hairline is above the photo.
+function foreheadCropped(lm, H, hair) {
+  if (hair) return hair.y < 3;
+  const top = lm[10].y * H, g = lm[9].y * H;
+  return top - (g - top) * 0.6 < 2;
+}
+
+// ---------- stage, canvas, handles ----------
+const canvas = $("#canvas");
+const ctx = canvas.getContext("2d");
+const loupe = document.createElement("canvas");
+loupe.className = "loupe"; loupe.width = 240; loupe.height = 240; loupe.hidden = true;
+const lctx = loupe.getContext("2d");
+
+function setupStage() {
+  canvas.width = state.W; canvas.height = state.H;
+  if (!loupe.isConnected) $("#stage").appendChild(loupe);
+  $("#list-spacer").style.height = "0px";
+  fitStage();
+  setZoom(1, 0, 0);
+  buildHandles();
+}
+
+// ---------- zoom & pan ----------
+// The canvas and the handles live in #zoom-layer, which is scaled with a CSS transform. Handles
+// are counter-scaled so they stay small; lines are redrawn thinner so they stay crisp.
+const zoom = { z: 1, tx: 0, ty: 0 };
+const zoomLayer = $("#zoom-layer");
+const ZMAX = 6;
+function setZoom(z, tx, ty) {
+  const st = $("#stage"), w = st.clientWidth, h = st.clientHeight;
+  z = Math.max(1, Math.min(ZMAX, z));
+  zoom.z = z;
+  zoom.tx = Math.min(0, Math.max(w - w * z, tx));
+  zoom.ty = Math.min(0, Math.max(h - h * z, ty));
+  zoomLayer.style.transform = z === 1 ? "" : `translate(${zoom.tx}px, ${zoom.ty}px) scale(${z})`;
+  zoomLayer.style.setProperty("--iz", String(1 / z));
+  st.classList.toggle("zoomed", z > 1);
+  $("#zoom-reset").hidden = z === 1;
+  if (state.result) draw();
+}
+// Zoom by a factor keeping the point (cx, cy) — stage coordinates — under the cursor/fingers.
+function zoomAt(f, cx, cy) {
+  const nz = Math.max(1, Math.min(ZMAX, zoom.z * f)), k = nz / zoom.z;
+  setZoom(nz, cx - (cx - zoom.tx) * k, cy - (cy - zoom.ty) * k);
+}
+const stageEl = $("#stage");
+const stagePt = (e) => { const r = stageEl.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+const stageMid = () => ({ x: stageEl.clientWidth / 2, y: stageEl.clientHeight / 2 });
+$("#zoom-in").addEventListener("click", () => { const c = stageMid(); zoomAt(1.6, c.x, c.y); });
+$("#zoom-out").addEventListener("click", () => { const c = stageMid(); zoomAt(1 / 1.6, c.x, c.y); });
+$("#zoom-reset").addEventListener("click", () => setZoom(1, 0, 0));
+// Wheel: Ctrl+wheel / trackpad pinch always zooms; plain wheel zooms only once already zoomed in
+// (so the page still scrolls normally over an un-zoomed photo).
+stageEl.addEventListener("wheel", (e) => {
+  if (!e.ctrlKey && zoom.z === 1) return;
+  e.preventDefault();
+  const p = stagePt(e);
+  zoomAt(Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.002)), p.x, p.y);
+}, { passive: false });
+stageEl.addEventListener("dblclick", (e) => {
+  if (e.target.closest(".handle, .zoom-ctl")) return;
+  const p = stagePt(e);
+  if (zoom.z > 1) setZoom(1, 0, 0); else zoomAt(2.5, p.x, p.y);
+});
+// Pan with one pointer (when zoomed), pinch with two.
+const ptrs = new Map();
+let gesture = null;
+stageEl.addEventListener("pointerdown", (e) => {
+  if (e.target.closest(".handle, .zoom-ctl")) return;
+  ptrs.set(e.pointerId, stagePt(e));
+  if (ptrs.size === 1 && zoom.z === 1 && e.pointerType !== "touch") return; // nothing to pan
+  try { stageEl.setPointerCapture(e.pointerId); } catch {}
+  const [a, b] = [...ptrs.values()];
+  gesture = b ? { pinch: true, d: Math.hypot(a.x - b.x, a.y - b.y), m: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } }
+              : { pinch: false, last: a };
+});
+stageEl.addEventListener("pointermove", (e) => {
+  if (!ptrs.has(e.pointerId) || !gesture) return;
+  ptrs.set(e.pointerId, stagePt(e));
+  const [a, b] = [...ptrs.values()];
+  if (gesture.pinch && b) {
+    const d = Math.hypot(a.x - b.x, a.y - b.y), m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    zoom.tx += m.x - gesture.m.x; zoom.ty += m.y - gesture.m.y;
+    zoomAt(d / gesture.d, m.x, m.y);
+    gesture.d = d; gesture.m = m;
+  } else if (!gesture.pinch && zoom.z > 1) {
+    stageEl.classList.add("panning");
+    setZoom(zoom.z, zoom.tx + a.x - gesture.last.x, zoom.ty + a.y - gesture.last.y);
+    gesture.last = a;
+  }
+});
+const endPtr = (e) => {
+  ptrs.delete(e.pointerId);
+  stageEl.classList.remove("panning");
+  const [a] = [...ptrs.values()];
+  gesture = a ? { pinch: false, last: a } : null;
+};
+["pointerup", "pointercancel"].forEach((t) => stageEl.addEventListener(t, endPtr));
+
+// Size the photo so it fits both the column width and the max-height from CSS (no distortion).
+function fitStage() {
+  if (!state.W) return;
+  const stage = $("#stage"), box = $("#stage-box");
+  stage.style.width = "";
+  const cs = getComputedStyle(box);
+  const avail = box.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  const mh = parseFloat(getComputedStyle(canvas).maxHeight);
+  const w = Math.floor(Math.min(avail, Number.isFinite(mh) ? (mh * state.W) / state.H : avail));
+  stage.style.width = `${w}px`;
+  document.documentElement.style.setProperty("--box-h", `${box.offsetHeight}px`);
+  if (zoom.z > 1) setZoom(zoom.z, zoom.tx, zoom.ty); // re-clamp to the new size
+}
+
+// Handles only for the points the active metric uses (both eyes, cheekbones, jaw… whatever it is).
+function buildHandles() {
+  const stage = zoomLayer;
+  stage.querySelectorAll(".handle").forEach((h) => h.remove());
+  const m = METRICS.find((x) => x.code === state.active);
+  if (!m || m.na || state.overlay !== "lines") return;
+  for (const key of editableKeys(m, state.P)) {
+    const h = document.createElement("div");
+    h.className = "handle"; h.dataset.key = key;
+    h.dataset.label = handleLabel(key);
+    h.setAttribute("aria-label", `${POINT_RU[key] || key} — можно перетащить`);
+    stage.appendChild(h);
+    dragify(h, key);
+  }
+  placeHandles();
+}
+
+function handleLabel(key) {
+  const name = POINT_RU[key] || key;
+  if (key !== "trichion") return name;
+  return name + (state.hairManual ? " · вручную" : state.hairAuto ? " · найдена авто" : " · оценка");
+}
+
+function placeHandles() {
+  document.querySelectorAll("#stage .handle").forEach((h) => {
+    const p = state.P[h.dataset.key];
+    h.style.left = `${(p.x / state.W) * 100}%`;
+    h.style.top = `${(p.y / state.H) * 100}%`;
+  });
+}
+
+// Magnifier above the finger/cursor while dragging, so small zones (eyelids, lips) can be hit.
+function showLoupe(p) {
+  const r = canvas.getBoundingClientRect();
+  const k = state.W / r.width;
+  // Magnify relative to what is on screen; when the photo is already zoomed in, the loupe adds
+  // less (and is skipped past ~2.3×, where it would only show blurry pixels).
+  const mag = LOUPE_ZOOM / zoom.z;
+  if (mag < 1.3) { loupe.hidden = true; return; }
+  const css = 120, src = (css / mag) * k;
+  lctx.clearRect(0, 0, 240, 240);
+  lctx.drawImage(canvas, p.x - src / 2, p.y - src / 2, src, src, 0, 0, 240, 240);
+  lctx.strokeStyle = "#facc15"; lctx.lineWidth = 2;
+  lctx.beginPath(); lctx.moveTo(120, 96); lctx.lineTo(120, 110); lctx.moveTo(120, 130); lctx.lineTo(120, 144);
+  lctx.moveTo(96, 120); lctx.lineTo(110, 120); lctx.moveTo(130, 120); lctx.lineTo(144, 120); lctx.stroke();
+  lctx.fillStyle = "#facc15"; lctx.beginPath(); lctx.arc(120, 120, 4, 0, 7); lctx.fill(); // the point itself
+  // position in stage coordinates (the photo may be zoomed and shifted)
+  const sr = stageEl.getBoundingClientRect();
+  const sx = r.left - sr.left + p.x / k, sy = r.top - sr.top + p.y / k;
+  let top = sy - css - 28;
+  if (top < 4) top = sy + 28;
+  loupe.style.left = `${Math.max(4, Math.min(sr.width - css - 4, sx - css / 2))}px`;
+  loupe.style.top = `${Math.min(top, sr.height - css - 4)}px`;
+  loupe.hidden = false;
+}
+
+let raf = 0;
+function dragify(h, key) {
+  h.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
+    const id = e.pointerId;
+    try { h.setPointerCapture(id); } catch { /* window listeners below still track the pointer */ }
+    h.classList.add("dragging");
+    showLoupe(state.P[key]);
+    const move = (ev) => {
+      if (ev.pointerId !== id) return;
+      const r = canvas.getBoundingClientRect();
+      const x = Math.max(0, Math.min(1, (ev.clientX - r.left) / r.width)) * state.W;
+      const y = Math.max(0, Math.min(1, (ev.clientY - r.top) / r.height)) * state.H;
+      state.P[key] = { x, y };
+      state.touched.add(key);
+      if (key === "trichion" && !state.hairManual) { state.hairManual = true; h.dataset.label = handleLabel(key); }
+      placeHandles();
+      if (!raf) raf = requestAnimationFrame(() => { raf = 0; render(); showLoupe(state.P[key]); });
+    };
+    const end = (ev) => {
+      if (ev.pointerId !== id) return;
+      h.classList.remove("dragging");
+      loupe.hidden = true;
+      window.removeEventListener("pointermove", move);
+      ["pointerup", "pointercancel"].forEach((t) => window.removeEventListener(t, end));
+    };
+    window.addEventListener("pointermove", move);
+    ["pointerup", "pointercancel"].forEach((t) => window.addEventListener(t, end));
+  });
+}
+
+// ---------- drawing ----------
+let K = 1; // canvas px per css px
+function pill(text, x, y, color) {
+  const k = K;
+  ctx.font = `600 ${11 * k}px Manrope, sans-serif`;
+  const w = ctx.measureText(text).width + 10 * k, h = 17 * k;
+  // keep the label inside the photo
+  x = Math.max(w / 2 + 2 * k, Math.min(state.W - w / 2 - 2 * k, x));
+  y = Math.max(h / 2 + 2 * k, Math.min(state.H - h / 2 - 2 * k, y));
+  ctx.fillStyle = "rgba(24,24,27,.82)";
+  ctx.beginPath(); ctx.roundRect(x - w / 2, y - h / 2, w, h, h / 2); ctx.fill();
+  ctx.fillStyle = color; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.fillText(text, x, y + 0.5 * k);
+}
+
+function dot(p, color) { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(p.x, p.y, 1.6 * K, 0, 7); ctx.fill(); }
+
+function line(p, q, color, dash) {
+  ctx.strokeStyle = color; ctx.lineWidth = 1.2 * K; ctx.setLineDash(dash ? [4 * K, 4 * K] : []);
+  ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke(); ctx.setLineDash([]);
+}
+
+const isSideKey = (k) => /[AB]$/.test(k) && k in POINT_RU;
+
+function draw() {
+  const { W, H } = state;
+  ctx.clearRect(0, 0, W, H);
+  ctx.drawImage(state.image, 0, 0);
+  if (state.overlay === "none" || !state.result) return;
+  K = W / Math.max(1, canvas.clientWidth * zoom.z); // thinner lines when zoomed in
+  const k = K;
+  ctx.lineCap = "round";
+
+  if (state.overlay === "mesh") {
+    ctx.fillStyle = "rgba(255,255,255,.7)";
+    for (const l of state.landmarks) { ctx.beginPath(); ctx.arc(l.x * W, l.y * H, 1.1 * k, 0, 7); ctx.fill(); }
+    return;
+  }
+
+  const m = METRICS.find((x) => x.code === state.active);
+  if (!m || m.na) return;
+  const { Q, unrot } = state.result;
+  const faceW = Math.abs(Q.zygB.x - Q.zygA.x);
+  const vals = state.result.partVals[m.code];
+  const sideSeen = {}, sharedRulers = [];
+  // Dim the photo slightly so the lines read clearly.
+  ctx.fillStyle = "rgba(10,10,14,.18)"; ctx.fillRect(0, 0, W, H);
+  m.parts.forEach((part, pi) => {
+    const color = COLORS[part.label] || "#fff";
+    const sk = part.kind === "v" ? [part.a, part.b].find(isSideKey) : null;
+    let offset = 0, lblSgn = null;
+    if (part.kind === "v" && !sk) {
+      // Shared (midline) rulers: stay on the midline unless they overlap an earlier one vertically.
+      const y1 = Math.min(Q[part.a].y, Q[part.b].y), y2 = Math.max(Q[part.a].y, Q[part.b].y);
+      offset = [0, 0.08, -0.08, 0.16, -0.16, 0.24].map((f) => f * faceW).find((o) =>
+        !sharedRulers.some((r) => Math.abs(r.o - o) < 0.04 * faceW && r.y1 < y2 - 2 * k && y1 < r.y2 - 2 * k)) ?? 0;
+      sharedRulers.push({ o: offset, y1, y2 });
+    }
+    else if (sk) { // second ruler on the same eye: nudge it outward so the two don't overlap
+      const side = sk.slice(-1), out = side === "A" ? -1 : 1;
+      if (sideSeen[side]) offset = out * 9 * k;
+      lblSgn = sideSeen[side] ? out : -out; // first ruler labelled inward, second outward
+      sideSeen[side] = true;
+    }
+    const g = partGeometry(part, Q, unrot, offset);
+    if (!g) return;
+    const sgn = pi % 2 === 0 ? -1 : 1;
+    if (part.kind === "tilt") {
+      // the eye/brow line, plus a dashed horizontal from its inner point for reference
+      const a = Q[part.a], b = Q[part.b];
+      line(unrot(a), unrot({ x: b.x, y: a.y }), "rgba(255,255,255,.55)", true);
+      line(g.p, g.q, color); dot(g.p, color); dot(g.q, color);
+      const out = b.x > a.x ? 1 : -1;
+      const lp = unrot({ x: b.x + out * 30 * k, y: b.y - 6 * k });
+      pill(`${part.label} ${vals[pi].toFixed(1)}°`, lp.x, lp.y, color);
+    } else if (g.type === "line" || g.type === "vline") {
+      line(g.p, g.q, color);
+      if (g.type === "vline") { // ruler ticks, perpendicular to the line
+        const len = Math.hypot(g.q.x - g.p.x, g.q.y - g.p.y) || 1;
+        const nx = -(g.q.y - g.p.y) / len, ny = (g.q.x - g.p.x) / len, t = 6 * k;
+        for (const p of [g.p, g.q]) line({ x: p.x - nx * t, y: p.y - ny * t }, { x: p.x + nx * t, y: p.y + ny * t }, color);
+        // A ruler drawn away from its point: dashed leader from the ruler end to the real point,
+        // so it's clear what is measured.
+        for (const [key, end] of [[part.a, g.p], [part.b, g.q]]) {
+          const real = unrot(Q[key]);
+          if (Math.hypot(real.x - end.x, real.y - end.y) > 6 * k) { line(end, real, color + "99", true); dot(real, color); }
+        }
+        pill(part.label, (g.p.x + g.q.x) / 2 + (lblSgn ?? sgn) * 14 * k, (g.p.y + g.q.y) / 2, color);
+      } else {
+        dot(g.p, color); dot(g.q, color);
+        // Label just past one END of the line, not in the middle (the middle is where midline points
+        // like the top of the lip sit). One-sided parts go to their own side; shared ones alternate.
+        const side = isSideKey(part.a) && isSideKey(part.b) ? part.a.slice(-1) : null;
+        const leftEnd = g.p.x <= g.q.x ? g.p : g.q, rightEnd = g.p.x <= g.q.x ? g.q : g.p;
+        const goLeft = side ? side === "A" : pi % 2 === 0;
+        const e = goLeft ? leftEnd : rightEnd;
+        pill(part.label, e.x + (goLeft ? -1 : 1) * 15 * k, e.y, color);
+      }
+    } else if (g.type === "angle") {
+      line(g.v, g.a, color); line(g.v, g.b, color);
+      dot(g.v, color); dot(g.a, color); dot(g.b, color);
+      const a1 = Math.atan2(g.a.y - g.v.y, g.a.x - g.v.x), a2 = Math.atan2(g.b.y - g.v.y, g.b.x - g.v.x);
+      let start = a1, end = a2;
+      if (((end - start + 2 * Math.PI) % (2 * Math.PI)) > Math.PI) [start, end] = [end, start];
+      const r = 26 * k;
+      ctx.strokeStyle = color; ctx.lineWidth = 1.4 * k; ctx.beginPath(); ctx.arc(g.v.x, g.v.y, r, start, end); ctx.stroke();
+      const midA = start + (((end - start + 2 * Math.PI) % (2 * Math.PI)) / 2);
+      pill(`${part.label} ${vals[pi].toFixed(1)}°`, g.v.x + Math.cos(midA) * (r + 22 * k), g.v.y + Math.sin(midA) * (r + 22 * k), color);
+    }
+  });
+}
+
+window.addEventListener("resize", () => { if (state.result) { fitStage(); draw(); } });
+
+// ---------- report ----------
+function render() {
+  if (!state.P || !state.sheet) return;
+  state.result = computeAll(state.P);
+  state.scores = scoreAll(state.result.values, state.sheet, state.mode, state.norm);
+  draw();
+  renderScore();
+  renderList();
+  renderBar();
+  renderWarnings();
+}
+
+// Metric switcher under the photo: name, value, tier, prev/next.
+function renderBar() {
+  const m = METRICS.find((x) => x.code === state.active);
+  const r = state.sheet.ratios.find((x) => x.code === state.active);
+  const s = state.scores.perMetric[state.active];
+  if (!m || !r || !s) return;
+  const ideal = tiersFor(r, state.norm)[1];
+  $("#mbar-name").textContent = m.ru;
+  $("#mbar-val").textContent = `${r.code} · ${fmtVal(s.value, r.unit)} · идеал ${fmtRange(ideal, r.unit)}`;
+  const t = $("#mbar-tier");
+  t.className = `tier t${s.tier}`;
+  t.textContent = state.mode === "smooth" ? `${s.score.toFixed(0)}` : `Tier ${s.tier}`;
+}
+
+const measurableCodes = () => state.sheet.ratios.map((r) => r.code).filter((c) => state.scores.perMetric[c]);
+
+function setActive(code, scroll = true) {
+  state.active = code;
+  if (state.overlay !== "lines") { state.overlay = "lines"; document.querySelectorAll("#overlay-toggle button").forEach((b) => b.classList.toggle("on", b.dataset.v === "lines")); }
+  buildHandles();
+  draw();
+  renderList();
+  renderBar();
+  if (scroll) scrollToRow(code);
+}
+
+function stepActive(d) {
+  const codes = measurableCodes();
+  const i = codes.indexOf(state.active);
+  setActive(codes[(i + d + codes.length) % codes.length]);
+}
+
+// Bring the chosen metric to the top of the screen, just under the sticky photo (narrow layout)
+// or under the nav (wide layout, where the photo column is sticky).
+function scrollToRow(code) {
+  const row = [...document.querySelectorAll(".metric[data-code]")].find((el) => el.dataset.code === code);
+  if (!row) return;
+  const narrow = getComputedStyle($(".photo-panel")).display === "contents";
+  const sticky = narrow ? $("#stage-box") : $(".photo-panel");
+  const stickyTop = parseFloat(getComputedStyle(sticky).top) || 96;
+  const offset = narrow ? stickyTop + sticky.offsetHeight + 12 + $(".list-tools").offsetHeight : stickyTop + 4;
+  const spacer = $("#list-spacer");
+  const delta = row.getBoundingClientRect().top - offset;
+  // The sticky photo is released when the results grid ends. Near the last metrics, add just
+  // enough blank space at the end of the list that the photo stays put and the row can rise.
+  // (Computed without the current spacer, and never zeroed first: shrinking the page under the
+  // current scroll position would make the browser jump.)
+  const gridBottom = $("#result").getBoundingClientRect().bottom - spacer.offsetHeight - delta;
+  const need = stickyTop + sticky.offsetHeight + 16 + (narrow ? row.offsetHeight : 0);
+  spacer.style.height = `${Math.max(0, need - gridBottom)}px`;
+  window.scrollTo({ top: window.scrollY + delta, behavior: "smooth" });
+}
+
+$("#m-prev").addEventListener("click", () => stepActive(-1));
+$("#m-next").addEventListener("click", () => stepActive(1));
+document.addEventListener("keydown", (e) => {
+  if ($("#result").hidden || $("#analysis").hidden || e.altKey || e.ctrlKey || e.metaKey) return;
+  if (e.target.closest?.("input, textarea, select, [contenteditable]")) return;
+  if (e.key === "ArrowRight") { e.preventDefault(); stepActive(1); }
+  else if (e.key === "ArrowLeft") { e.preventDefault(); stepActive(-1); }
+});
+
+function renderScore() {
+  const { total, groupScores } = state.scores;
+  $("#total").textContent = total.toFixed(1);
+  $("#ring-arc").style.strokeDashoffset = String(326.7 * (1 - total / 100));
+  $("#sub-scores").innerHTML = Object.keys(GROUP_RU).map((g) => {
+    const s = groupScores[g]; if (!s) return "";
+    return `<div class="sub-score"><div class="row"><span>${GROUP_RU[g]} <span style="color:var(--soft)">· ${GROUP_SUB[g]}</span></span><span>${s.avg.toFixed(0)} / 100</span></div><div class="bar"><i style="width:${s.avg}%"></i></div></div>`;
+  }).join("");
+}
+
+function legend(m, r, s) {
+  const vals = state.result.partVals[m.code] || [];
+  const rows = m.parts.map((p, i) => {
+    const v = vals[i];
+    const txt = isAngular(p) ? `${v.toFixed(1)}°` : `${v.toFixed(0)} px`;
+    return `<div class="lg-row"><span class="sw" style="background:${COLORS[p.label] || "#fff"}"></span><b>${p.label}</b> ${p.ru}<span class="lg-v">${txt}</span></div>`;
+  }).join("");
+  const keys = editableKeys(m, state.P);
+  const ideal = tiersFor(r, state.norm)[1];
+  const tiltNote = m.parts.some((p) => p.kind === "tilt") ? `<div class="lg-note">Градусы наклона: плюс — внешний конец выше внутреннего, минус — ниже. Пунктир — горизонталь по линии зрачков.</div>` : "";
+  const hairNote = keys.includes("trichion") ? `<div class="lg-note">Линия волос ${state.hairManual ? "поставлена вручную" : state.hairAuto ? "найдена автоматически" : "оценена по форме лба"} — если стоит неточно, подвинь её.</div>` : "";
+  const boneKeys = ["gonA", "gonB", "templeA", "templeB", "chinA", "chinB", "chinCornerA", "chinCornerB"];
+  const manualNote = r.mediapipe_auto === false && keys.some((k) => boneKeys.includes(k) && !state.touched.has(k))
+    ? `<div class="lg-note">По 2D-фото костные углы челюсти и виски под волосами определяются неточно — проверь жёлтые точки и поправь при необходимости.</div>` : "";
+  const selfieNote = SELFIE_SENSITIVE.has(r.code)
+    ? `<div class="lg-note">Чувствительно к дистанции: на селфи с 30 см основание носа кажется шире до +30% (Ward et al., 2018).</div>` : "";
+  const zygoNote = r.code === "ZYGO SETNESS"
+    ? `<div class="lg-note">Высота скул зависит от вертикального положения точек скул — при необходимости сдвинь их на самую выступающую часть скуловой дуги.</div>` : "";
+  const browSetNote = r.code === "BROW SETNESS"
+    ? `<div class="lg-note">Формула использует смыкание губ (стомион) и нижний край начала брови — при необходимости проверь положение точек у нижнего края волосков.</div>` : "";
+  const neckNote = r.code === "NECK WIDTH"
+    ? `<div class="lg-note">У MediaPipe нет точек шеи — поставь жёлтые точки точно на края верхней/средней части шеи (чуть ниже углов челюсти).</div>` : "";
+  const mcaNote = r.code === "MCA"
+    ? `<div class="lg-note">Слёзное мясцо занимает 4–6 px на обычном портрете — приблизь фото (до 6×) и проверь точки внутреннего уголка глаза.</div>` : "";
+  return `<div class="legend">${rows}
+    <div class="lg-formula">${m.formulaText} = <b>${fmtVal(s.value, r.unit)}</b> · идеал ${fmtRange(ideal, r.unit)} · тир ${s.tier} из 7 · ${s.score.toFixed(0)} баллов · вес ${(s.weight * 100).toFixed(1)}%</div>
+    ${tiltNote}${hairNote}${manualNote}${selfieNote}${zygoNote}${browSetNote}${neckNote}${mcaNote}<div class="lg-note">Жёлтые точки на фото — все точки этого замера. Перетащи, если какая-то стоит неточно.</div></div>`;
+}
+
+function renderList() {
+  const { sheet } = state;
+  const per = state.scores.perMetric;
+  let measured = 0;
+  const html = Object.keys(GROUP_RU).map((g) => {
+    const rows = sheet.ratios.filter((r) => r.group === g).map((r) => {
+      const m = METRICS.find((x) => x.code === r.code);
+      const s = per[r.code];
+      const ideal = fmtRange(tiersFor(r, state.norm)[1], r.unit);
+      if (!s) {
+        return `<div class="metric na"><div><div class="m-title">${m.ru}</div><div class="m-code">${r.code}</div></div>
+          <div class="m-val"><small>${m.na || m.naMsg || "нет данных"}</small></div><span class="tier na">—</span></div>`;
+      }
+      measured++;
+      const act = state.active === r.code ? " active" : "";
+      const needsVerify = (r.mediapipe_auto === false || r.mediapipe_auto === "partial")
+        && editableKeys(m, state.P).some((k) => UNRELIABLE_KEYS.has(k) && !state.touched.has(k));
+      const scoreTxt = state.mode === "smooth" ? `${s.score.toFixed(0)} баллов` : `Tier ${s.tier}`;
+      return `<div class="metric${act}${needsVerify ? " manual" : ""}" data-code="${r.code}">
+        <div><div class="m-title">${m.ru}</div><div class="m-code">${r.code}</div></div>
+        <div class="m-val"><b>${fmtVal(s.value, r.unit)}</b><small>идеал ${ideal}</small></div>
+        <span class="tier t${s.tier}">${scoreTxt}</span>
+        <div class="m-detail">${act ? legend(m, r, s) : ""}</div>
+      </div>`;
+    }).join("");
+    const gs = state.scores.groupScores[g];
+    return `<div class="metric-group-title"><h3>${GROUP_RU[g]}</h3><span>${GROUP_SUB[g]}${gs ? ` · ${gs.avg.toFixed(0)}/100` : ""}</span></div>${rows}`;
+  }).join("");
+  $("#metric-list").innerHTML = html;
+  const normLabel = state.norm === "european" ? "Европа (муж.)" : "Азия (муж.)";
+  $("#measured-count").textContent = `${normLabel} · посчитано ${measured} из ${sheet.ratios.length} · нажми на метрику, чтобы увидеть замер`;
+}
+
+$("#metric-list").addEventListener("click", (e) => {
+  const row = e.target.closest(".metric[data-code]"); if (!row) return;
+  setActive(row.dataset.code);
+});
+
+function renderWarnings() {
+  const r = state.result, w = [], pose = state.pose;
+  if (state.multi) w.push("На фото несколько лиц — взял самое крупное.");
+  if (Math.abs(r.rollDeg) > 6) {
+    w.push(`Голова наклонена на ${Math.abs(r.rollDeg).toFixed(0)}° — выровнял автоматически${Math.abs(r.rollDeg) > 10 ? ", но при сильном наклоне углы и трети искажаются" : ", но лучше переснять"}.`);
+  }
+  const yawDeg = pose ? Math.abs(pose.yaw) : null;
+  if (pose ? yawDeg > 5 : Math.abs(r.yaw) > 0.04) {
+    w.push(`Голова повёрнута в сторону${pose ? ` (~${yawDeg.toFixed(0)}°)` : ""} — ширины и углы (JFA, IAA, наклон глаз) искажены. Нужно строго анфас.`);
+  }
+  if (pose && Math.abs(pose.pitch) > 6) {
+    w.push(`Голова ${pose.pitch > 0 ? "запрокинута" : "опущена"} (~${Math.abs(pose.pitch).toFixed(0)}°) — вертикальные пропорции (трети, подбородок, нос) искажены. Держи камеру на уровне глаз.`);
+  }
+  if (state.foreheadCut) w.push("Лоб обрезан кадром — верхняя треть и полная высота лица посчитаны по оценке. Нужно фото, где видна линия волос.");
+  if (r.mouthOpen > 0.06) w.push("Рот приоткрыт — метрики губ и нижней трети будут неточными.");
+  const sc = (n) => state.blend?.find((c) => c.categoryName === n)?.score || 0;
+  if ((sc("mouthSmileLeft") + sc("mouthSmileRight")) / 2 > 0.35) w.push("Похоже на улыбку — она меняет рот, скулы и глаза. Нужно нейтральное лицо.");
+  if (sc("browInnerUp") > 0.35 || (sc("browOuterUpLeft") + sc("browOuterUpRight")) / 2 > 0.35 || (sc("browDownLeft") + sc("browDownRight")) / 2 > 0.45) {
+    w.push("Брови приподняты или нахмурены — это искажает наклон, посадку бровей и трети лица.");
+  }
+  if ((sc("eyeBlinkLeft") + sc("eyeBlinkRight")) / 2 > 0.35 || (sc("eyeSquintLeft") + sc("eyeSquintRight")) / 2 > 0.65) {
+    w.push("Глаза прищурены или полузакрыты — это искажает форму глаза (EAR).");
+  }
+  if (state.exifFocal35 && state.exifFocal35 < 35) {
+    w.push(`Широкоугольная камера (${state.exifFocal35} мм экв.) — при съёмке вблизи нос визуально шире до +30%, а скулы у́же (Ward et al., 2018). Лучше снимать с ≥1.5 м на зум 2×.`);
+  }
+  const info = (t) => `<div class="ok" style="background:#f4f4f5;color:#52525b">${t}</div>`;
+  const hair = state.hairManual ? info("Линия волос поставлена вручную.")
+    : state.hairAuto ? info("Линия волос найдена автоматически. Если чёлка или залысины сбили её — выбери «Верхняя треть» и подвинь точку.")
+    : `<div>Линию волос не удалось найти — она оценена по форме лба. Выбери «Верхняя треть» и поставь точку на границу роста волос.</div>`;
+  const manualHint = ["gonA", "gonB", "templeA", "templeB"].some((k) => !state.touched.has(k))
+    ? info("Углы челюсти и виски нейросеть ставит приближённо по коже и волосам — проверь метрики с пометкой «проверь точки».")
+    : "";
+  $("#warnings").innerHTML = (w.map((t) => `<div>${t}</div>`).join("") || `<div class="ok">Поза и выражение в порядке.</div>`) + hair + manualHint;
+}

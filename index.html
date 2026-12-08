@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Ayna — гармония лица в цифрах</title>
+  <meta name="description" content="41 соотношение лица анфас (мужские нормы: Восточная Азия и Европа). Анализ прямо в браузере — фото никуда не загружается.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,500;1,400&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="assets/styles.css">
+</head>
+<body>
+
+<div class="sky">
+  <div class="nav-wrap" style="padding-top:16px;margin-top:-16px">
+    <nav class="nav">
+      <a class="brand" href="#" data-home>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+          <path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/>
+          <circle cx="9.5" cy="10" r=".6" fill="currentColor"/><circle cx="14.5" cy="10" r=".6" fill="currentColor"/>
+          <path d="M9.5 15c1.4 1 3.6 1 5 0"/>
+        </svg>
+        Ayna
+      </a>
+      <div class="nav-links">
+        <a href="#how">Как это работает</a>
+        <a href="#metrics">Метрики</a>
+        <a href="#faq">Вопросы</a>
+      </div>
+      <button class="btn small" data-pick>Загрузить фото</button>
+    </nav>
+  </div>
+
+  <!-- HERO + UPLOAD -->
+  <header class="hero" id="home">
+    <div class="container hero-grid">
+      <div class="hero-copy">
+        <div class="trust"><span class="dot"></span>Фото не покидает твоё устройство</div>
+        <h1>Твоё лицо.<br><span class="serif-i">В цифрах.</span></h1>
+        <p class="lede">Все 41 соотношение анфас: глаза, скулы, нос, губы, челюсть, шея. Переключение между азиатским и европейским стандартом без подгонки и завышения баллов.</p>
+
+        <div class="upload" id="upload">
+          <label class="drop" id="drop" tabindex="0">
+            <input type="file" id="file" accept="image/*" hidden>
+            <span class="drop-icon">
+              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#18181b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
+            </span>
+            <span class="drop-title">Загрузи фото анфас</span>
+            <span class="drop-sub">Перетащи сюда или нажми. Лицо прямо, нейтральное выражение, ровный свет.</span>
+            <span class="btn" style="margin-top:4px">Выбрать фото</span>
+          </label>
+          <div class="upload-foot">
+            <div class="tips">
+              <span class="chip">↔ без наклона головы</span>
+              <span class="chip">📏 камера с 1.5 м+</span>
+              <span class="chip">😐 без улыбки</span>
+            </div>
+            <button class="link-btn" id="demo">Попробовать на демо-лице</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="hero-visual">
+        <div class="face-card">
+          <div class="float-chip">Frontal harmony</div>
+          <img src="assets/demo-face.jpg" alt="Усреднённое лицо 100 привлекательных азиатских мужчин">
+          <!-- Lines drawn from the demo face's real MediaPipe landmarks (image is 738×864) -->
+          <svg class="overlay" viewBox="0 0 738 864" fill="none" stroke-linecap="round" id="hero-lines">
+            <g stroke="rgba(255,255,255,.35)" stroke-width="1.5" stroke-dasharray="4 6">
+              <line x1="112" y1="166" x2="626" y2="166"/>
+              <line x1="112" y1="342" x2="626" y2="342"/>
+              <line x1="112" y1="554" x2="626" y2="554"/>
+              <line x1="112" y1="756" x2="626" y2="756"/>
+            </g>
+            <g stroke="rgba(255,255,255,.9)" stroke-width="2.2" class="draw">
+              <line x1="146" y1="448" x2="589" y2="450" stroke="#7dd3fc"/>
+              <line x1="265" y1="392" x2="465" y2="393"/>
+              <line x1="194" y1="647" x2="540" y2="649" stroke="#fda4af"/>
+              <polyline points="226,394 364,537 505,395" stroke="rgba(255,255,255,.55)" stroke-width="1.6"/>
+            </g>
+            <g fill="#fff">
+              <circle cx="146" cy="448" r="4"/><circle cx="589" cy="450" r="4"/>
+              <circle cx="265" cy="392" r="3.5"/><circle cx="465" cy="393" r="3.5"/>
+              <circle cx="194" cy="647" r="3.5"/><circle cx="540" cy="649" r="3.5"/><circle cx="364" cy="537" r="3.5"/>
+            </g>
+          </svg>
+          <div class="face-meta">
+            <div>
+              <span class="tag">Ayna · демо</span>
+              <div class="m-name" id="hero-metric">Eye Separation Ratio</div>
+              <div class="m-sub" id="hero-sub">Расстояние между зрачками / ширина скул</div>
+            </div>
+            <div class="m-score" id="hero-val">45.2%</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <!-- ANALYSIS (shown after a photo) -->
+  <main class="analysis" id="analysis" hidden>
+    <div class="container">
+      <div class="an-head">
+        <div style="display:grid;gap:10px">
+          <span class="eyebrow">Результат анализа</span>
+          <h2>Гармония анфас</h2>
+        </div>
+        <div style="display:flex;gap:10px;flex-wrap:wrap">
+          <button class="btn ghost small" data-pick>Другое фото</button>
+          <button class="btn small" id="back">На главную</button>
+        </div>
+      </div>
+
+      <div class="loading panel" id="loading">
+        <div class="spinner"></div>
+        <div id="loading-text">Загружаю модель разметки лица…</div>
+      </div>
+      <div class="error" id="error" hidden></div>
+
+      <div class="an-grid" id="result" hidden>
+        <aside class="panel photo-panel">
+          <div class="stage-box" id="stage-box">
+            <div class="stage" id="stage">
+              <div class="zoom-layer" id="zoom-layer"><canvas id="canvas"></canvas></div>
+              <div class="zoom-ctl">
+                <button id="zoom-in" aria-label="Приблизить">+</button>
+                <button id="zoom-out" aria-label="Отдалить">−</button>
+                <button id="zoom-reset" aria-label="Показать всё фото" hidden>1×</button>
+              </div>
+            </div>
+            <div class="mbar">
+              <button class="mbar-btn" id="m-prev" aria-label="Предыдущая метрика">‹</button>
+              <div class="mbar-txt"><b id="mbar-name"></b><span id="mbar-val"></span></div>
+              <span class="tier" id="mbar-tier"></span>
+              <button class="mbar-btn" id="m-next" aria-label="Следующая метрика">›</button>
+            </div>
+          </div>
+          <div class="photo-tools">
+            <div class="toggle" id="overlay-toggle">
+              <button class="on" data-v="lines">Линии</button>
+              <button data-v="mesh">Сетка</button>
+              <button data-v="none">Фото</button>
+            </div>
+            <div class="tool-links">
+              <button class="link-btn" id="reset-points">Сбросить точки</button>
+              <button class="link-btn" id="handles-toggle">Скрыть точки</button>
+            </div>
+          </div>
+        </aside>
+
+        <div class="an-main">
+          <div class="panel photo-extra">
+          <p class="hint">Жёлтые точки — все точки выбранного замера. Наведи, чтобы увидеть название; перетащи, если стоит неточно (появится лупа) — баллы пересчитаются сразу. Стрелки ‹ › или ← → на клавиатуре листают метрики. Приблизить: кнопка +, двойной клик, щипок пальцами или Ctrl + колесо; приближенное фото двигается перетаскиванием.</p>
+          <div class="warn" id="warnings"></div>
+          </div>
+          <div class="panel score-panel">
+            <div class="ring">
+              <svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" stroke="#f4f4f5" stroke-width="8" fill="none"/>
+                <circle id="ring-arc" cx="60" cy="60" r="52" stroke="#18181b" stroke-width="8" fill="none" stroke-linecap="round" stroke-dasharray="326.7" stroke-dashoffset="326.7" style="transition:stroke-dashoffset 1s cubic-bezier(.2,.8,.2,1)"/></svg>
+              <div class="val"><div><div class="num" id="total">–</div><div class="of">из 100</div></div></div>
+            </div>
+            <div class="sub-scores" id="sub-scores"></div>
+          </div>
+
+          <div class="panel list-panel">
+            <div class="list-tools">
+              <div class="list-toggles">
+                <div class="toggle" id="norm-toggle" aria-label="Норма оценки">
+                  <button class="on" data-v="asian">Азия</button>
+                  <button data-v="european">Европа</button>
+                </div>
+                <div class="toggle" id="mode-toggle">
+                  <button class="on" data-v="tiers">По тирам таблицы</button>
+                  <button data-v="smooth">Плавный балл</button>
+                </div>
+              </div>
+              <span class="hint" id="measured-count"></span>
+            </div>
+            <div id="metric-list"></div>
+          </div>
+          <div id="list-spacer"></div>
+        </div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<div id="info">
+  <section id="how">
+    <div class="container">
+      <div class="section-head reveal">
+        <span class="eyebrow">Как это работает</span>
+        <h2>Четыре шага. <span class="serif-i">Без регистрации.</span></h2>
+      </div>
+      <div class="steps">
+        <div class="step reveal"><span class="num">01</span><h3>Фото</h3><p>Анфас, лицо прямо, нейтральное выражение. Лучше снимать с расстояния — селфи на вытянутой руке расширяет нос.</p></div>
+        <div class="step reveal"><span class="num">02</span><h3>478 точек</h3><p>Нейросеть размечает лицо прямо в браузере. Фото не отправляется на сервер.</p></div>
+        <div class="step reveal"><span class="num">03</span><h3>Поправка</h3><p>Линию волос, углы челюсти и виски по фото найти трудно — их можно подвинуть руками за пару секунд.</p></div>
+        <div class="step reveal"><span class="num">04</span><h3>Отчёт</h3><p>Балл из 100, три группы метрик и каждое соотношение с идеальным диапазоном.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <hr class="rule">
+
+  <section id="metrics">
+    <div class="container">
+      <div class="section-head reveal">
+        <span class="eyebrow">Метрики</span>
+        <h2>41 соотношение, <span class="serif-i">три уровня важности</span></h2>
+        <p class="lede">Каждое соотношение попадает в один из семи тиров. Чем ближе к идеалу, тем больше баллов.</p>
+      </div>
+      <div class="groups">
+        <div class="group-card reveal">
+          <span class="eyebrow">Главные</span>
+          <div class="big">10</div>
+          <div class="weight">45% итогового балла</div>
+          <ul><li>ESR</li><li>FWHR</li><li>Трети лица</li><li>Челюсть</li><li>MFR</li></ul>
+        </div>
+        <div class="group-card reveal">
+          <span class="eyebrow">Высокая важность</span>
+          <div class="big">21</div>
+          <div class="weight">40% итогового балла</div>
+          <ul><li>Наклон глаз</li><li>Брови</li><li>Нос</li><li>Губы</li><li>EME</li></ul>
+        </div>
+        <div class="group-card reveal">
+          <span class="eyebrow">Дополнительные</span>
+          <div class="big">10</div>
+          <div class="weight">15% итогового балла</div>
+          <ul><li>Рот</li><li>Межглазье</li><li>Виски</li><li>MCA</li></ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <hr class="rule">
+
+  <section>
+    <div class="container features">
+      <div class="feature reveal"><span class="eyebrow">Приватность</span><h3>Фото остаётся у тебя</h3><p>Разметка и расчёт идут на твоём устройстве. Мы не храним и не видим фотографии.</p></div>
+      <div class="feature reveal"><span class="eyebrow">Таблица анфас</span><h3>Азия и Европа (мужские нормы)</h3><p>База — 41 соотношение анфас: восточноазиатская таблица и европейские мужские ориентиры (looksmax.org 2441681). Женские таблицы и калибровка под Центральную Азию пока отсутствуют.</p></div>
+      <div class="feature reveal"><span class="eyebrow">Честно</span><h3>Видно, что как считается</h3><p>У каждого числа есть формула и идеальный диапазон. Метрики с неточными точками (челюсть, виски, линия волос) явно помечены.</p></div>
+    </div>
+  </section>
+
+  <hr class="rule">
+
+  <section id="faq">
+    <div class="container">
+      <div class="section-head reveal">
+        <span class="eyebrow">Вопросы</span>
+        <h2>Коротко о важном</h2>
+      </div>
+      <div class="faq">
+        <details><summary>Это оценка красоты?</summary><p>Нет. Это оценка пропорций по одной конкретной системе гармонии. Привлекательность зависит и от кожи, причёски, мимики, стиля и обаяния — их число не видит.</p></details>
+        <details><summary>Почему балл меняется на разных фото?</summary><p>Наклон головы, расстояние до камеры и свет меняют пропорции на снимке. Снимай анфас с 1.5 метров и дальше, при ровном свете.</p></details>
+        <details><summary>Куда уходит моё фото?</summary><p>Никуда. Модель разметки загружается в браузер, а расчёт идёт на устройстве.</p></details>
+        <details><summary>Зачем двигать точки руками?</summary><p>Линию волос мы ищем автоматически, но чёлка, залысины или светлые волосы могут её сбить. Углы челюсти и виски под кожей по фото видны плохо. Две секунды ручной поправки сильно повышают точность.</p></details>
+        <details><summary>Насколько это точно?</summary><p>Эталон — усреднённое лицо 100 привлекательных азиатских мужчин. На нём строгая разметка даёт около 81+ из 100 по тирам таблицы: снижение в основном связано с более узкой челюстью (~78% против стандарта 84.5–92%, что согласуется с исследованиями привлекательности восточноазиатских лиц, Wu et al., 2015). Доступны мужские нормы для Восточной Азии и Европы (женские таблицы в базу не добавлялись). Углы челюсти, виски, шею, внутренний уголок глаза (MCA) и линию волос по фото стоит проверять вручную. Главные источники ошибки на реальных фото — наклон или поворот головы и съёмка с близкого расстояния.</p></details>
+        <details><summary>Каких метрик пока нет?</summary><p>В анфас уже считаются все 41 соотношение из таблицы. Ширина шеи (Neck width) автоматически скрывается, если шея обрезана кадром; её края и внутренний уголок глаза (MCA) при необходимости можно поправить вручную на приближении.</p></details>
+      </div>
+    </div>
+  </section>
+</div>
+
+<footer>
+  <div class="container">
+    <span>© Ayna · прототип</span>
+    <span>Только для лиц 18+. Не медицинская рекомендация.</span>
+  </div>
+</footer>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
