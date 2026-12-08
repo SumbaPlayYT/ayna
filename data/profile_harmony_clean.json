@@ -1,0 +1,912 @@
+{
+  "version": "1.0.0-clean",
+  "date": "2026-12-08",
+  "source": "rizzaqu.github.io/site/ (27 profile metrics) + faceiqlabs.com/llms-full.txt & custom-mathematically-perfect-male-face.md",
+  "norm_baseline": "western_european",
+  "available_norms": [
+    "european"
+  ],
+  "ui_norm_badge": "Только европейские нормы",
+  "scoring_model": {
+    "asian_tiers_available": false,
+    "max_points": 180,
+    "front_weight": 0.6,
+    "profile_weight": 0.4,
+    "mid_tier_positive_factor": 0.93,
+    "gender_dependent_ids": [
+      1,
+      2,
+      3,
+      8,
+      13,
+      14,
+      22
+    ],
+    "group_labels": {
+      "jaw": "Челюсть и шея",
+      "nose": "Нос и губы",
+      "brow": "Лоб, глаза и профиль"
+    }
+  },
+  "fixes_applied": [
+    "Normalized Rizza profileParameters (#101-#127) with Male/Female overrides and mid_tier_positive_factor=0.93.",
+    "Nasofacial Angle (#7): corrected Tier 4 lower-side range from '24-28' (overlapping Tier 3 '26-28') to '24-26'.",
+    "Lower Third Proportion (#25): corrected Tier 7 upper bound typo from '>0.0735' to '>0.735' to match Tier 6 upper bound 0.735."
+  ],
+  "metrics": [
+    {
+      "code": "GONIAL",
+      "ru": "Гониальный угол",
+      "group": "jaw",
+      "tier_mode": "two_sided",
+      "id": 1,
+      "rizza_id": 101,
+      "name": "Gonial Angle",
+      "unit": "deg",
+      "computable_2d": true,
+      "gender_dependent": true,
+      "scores": [
+        20,
+        10,
+        6,
+        3,
+        -6,
+        -10,
+        -20
+      ],
+      "male_tiers": [
+        "112-123",
+        "109-111.9 ; 123.1-126",
+        "106-109 ; 126-129",
+        "103-106 ; 129-132",
+        "100-103 ; 132-135",
+        "97-100 ; 135-138",
+        "<97 ; >138"
+      ],
+      "female_tiers": [
+        "114-126",
+        "111-113.9 ; 126.1-129",
+        "108-111 ; 129-132",
+        "105-108 ; 132-135",
+        "102-105 ; 135-138",
+        "99-102 ; 138-141",
+        "<99 ; >141"
+      ],
+      "formula": "Angle between ear-notch-upper-gonion and chin-bottom-lower-gonion directions",
+      "faceiq_male_ideal": "115.0-121.0",
+      "asian_note": "У восточноазиатов чаще шире жевательные мышцы и мягче дуга челюсти; слишком острый угол <105° в Азии нередко воспринимается тяжело."
+    },
+    {
+      "code": "NASOFRONTAL",
+      "ru": "Носолобный угол",
+      "group": "brow",
+      "tier_mode": "two_sided",
+      "id": 2,
+      "rizza_id": 102,
+      "name": "Nasofrontal Angle",
+      "unit": "deg",
+      "computable_2d": true,
+      "gender_dependent": true,
+      "scores": [
+        13.25,
+        7.28,
+        3.97,
+        2.36,
+        -3.97,
+        -7.28,
+        -13.25
+      ],
+      "male_tiers": [
+        "106-130",
+        "101-105.9 ; 130.1-135",
+        "97-101 ; 136-139",
+        "94-97 ; 139-142",
+        "91-94 ; 142-145",
+        "88-91 ; 145-148",
+        "<88 ; >148"
+      ],
+      "female_tiers": [
+        "118-137",
+        "113-117.9 ; 137.1-142",
+        "109-113 ; 143-146",
+        "106-109 ; 146-149",
+        "103-106 ; 149-152",
+        "100-103 ; 152-155",
+        "<100 ; >155"
+      ],
+      "formula": "Angle: glabella -> nasion -> supratip",
+      "faceiq_male_ideal": "116.0-128.0",
+      "asian_note": "По фотограмметрии в Восточной Азии норма заметно тупее (в среднем ~135-139°, диапазон ~130-145°) из-за более плоского радикса; у женщин угол выше, чем у мужчин."
+    },
+    {
+      "code": "MPA",
+      "ru": "Наклон нижней челюсти",
+      "group": "jaw",
+      "tier_mode": "two_sided",
+      "id": 3,
+      "rizza_id": 103,
+      "name": "Mandibular Plane Angle",
+      "unit": "deg",
+      "computable_2d": true,
+      "gender_dependent": true,
+      "scores": [
+        8.45,
+        4.64,
+        2.32,
+        -4.64,
+        -8.45
+      ],
+      "male_tiers": [
+        "15-22",
+        "13-14 ; 23-28",
+        "12-13 ; 29-30",
+        "10-11 ; 31-35",
+        "<10 ; >35"
+      ],
+      "female_tiers": [
+        "15-23",
+        "14 ; 24-28",
+        "12-13 ; 29-30",
+        "10-11 ; 31-35",
+        "<10 ; >35"
+      ],
+      "formula": "Acute angle of the constructed lower jaw-border line against Frankfort horizontal",
+      "faceiq_male_ideal": "15.0-22.0",
+      "asian_note": "По цефалометрии Штайнера у казахов отмечен выраженный половой диморфизм по наклону нижнечелюстной плоскости (GoGn-SN)."
+    },
+    {
+      "code": "SUBMENTAL",
+      "ru": "Шейно-подбородочный угол",
+      "group": "jaw",
+      "tier_mode": "two_sided",
+      "id": 4,
+      "rizza_id": 104,
+      "name": "Submental Cervical Angle",
+      "unit": "deg",
+      "computable_2d": true,
+      "gender_dependent": false,
+      "scores": [
+        7.13,
+        3.92,
+        2.13,
+        -3.92,
+        -7.13
+      ],
+      "male_tiers": [
+        "90-105",
+        "85-90 ; 105-110",
+        "75-85 ; 110-120",
+        "70-75 ; 120-125",
+        "<70 ; >125"
+      ],
+      "formula": "Angle: menton -> cervical point -> neck point",
+      "faceiq_male_ideal": "94.0-106.0",
+      "asian_note": "Универсальный маркер чёткости шеи и отсутствия субментальной складки в Европе и Азии."
+    },
+    {
+      "code": "CONVEXITY_G",
+      "ru": "Выпуклость лица (глабелла)",
+      "group": "brow",
+      "tier_mode": "two_sided",
+      "id": 5,
+      "rizza_id": 105,
+      "name": "Facial Convexity (Glabella)",
+      "unit": "deg",
+      "computable_2d": true,
+      "gender_dependent": false,
+      "scores": [
+        7.33,
+        4,
+        2.19,
+        1.31,
+        -2.19,
+        -4,
+        -7.33
+      ],
+      "male_tiers": [
+        "168-176",
+        "165.5-167.9 ; 176.1-178.5",
+        "163-165.5 ; 178.5-181",
+        "160.5-163 ; 181-183.5",
+        "158-160.5 ; 183.5-186",
+        "155.5-158 ; 186-188.5",
+        "<155.5 ; >188.5"
+      ],
+      "formula": "Oriented angle: glabella -> subnasale -> pogonion",
+      "faceiq_male_ideal": "170.0-175.0",
+      "asian_note": "У восточноазиатов профиль мягче/выпуклее при менее выдвинутом подбородке и полных губах; у казахов профиль прямее, угол ANB по Штайнеру ~2.8°; у узбеков выпуклость выше."
+    },
+    {
+      "code": "RAMUS_MAND",
+      "ru": "Отношение ветви к телу челюсти",
+      "group": "jaw",
+      "tier_mode": "two_sided",
+      "id": 6,
+      "rizza_id": 106,
+      "name": "Ramus To Mandible Ratio",
+      "unit": "ratio",
+      "computable_2d": true,
+      "gender_dependent": false,
+      "scores": [
+        7.25,
+        3.98,
+        2.17,
+        1.3,
+        -2.17,
+        -3.98,
+        -7.25
+      ],
+      "male_tiers": [
+        "0.59-0.77",
+        "0.55-0.58 ; 0.78-0.81",
+        "0.51-0.55 ; 0.81-0.85",
+        "0.47-0.51 ; 0.85-0.89",
+        "0.44-0.47 ; 0.89-0.92",
+        "0.41-0.44 ; 0.92-0.95",
+        "<0.41 ; >0.95"
+      ],
+      "formula": "Tragus-to-jaw-line-intersection length / intersection-to-chin length",
+      "faceiq_male_ideal": "0.62-0.75",
+      "asian_note": "В Восточной Азии допускается более мягкий баланс ветви и тела челюсти при овальной линии нижней трети."
+    },
+    {
+      "code": "NASOFACIAL",
+      "ru": "Носолицевой угол",
+      "group": "nose",
+      "tier_mode": "two_sided",
+      "id": 7,
+      "rizza_id": 107,
+      "name": "Nasofacial Angle",
+      "unit": "deg",
+      "computable_2d": true,
+      "gender_dependent": false,
+      "scores": [
+        6.84,
+        3.76,
+        2,
+        1.23,
+        -2,
+        -3.76,
+        -6.84
+      ],
+      "male_tiers": [
+        "30-36",
+        "28-30 ; 36-38",
+        "26-28 ; 38-40",
+        "24-26 ; 40-42",
+        "22-24 ; 42-44",
+        "20-22 ; 44-46",
+        "<20 ; >46"
+      ],
+      "formula": "Acute angle: pronasale -> nasion -> pogonion (or facial plane glabella-pogonion vs nasal dorsum)",
+      "faceiq_male_ideal": "31.0-35.0",
+      "asian_note": "В Восточной Азии угол меньше из-за более низкой проекции спинки носа; в ЦА у узбеков ближе к западному, у казахов промежуточный."
+    },
+    {
+      "code": "NASOLABIAL",
+      "ru": "Носогубный угол",
+      "group": "nose",
+      "tier_mode": "two_sided",
+      "id": 8,
+      "rizza_id": 108,
+      "name": "Nasolabial Angle",
+      "unit": "deg",
+      "computable_2d": true,
+      "gender_dependent": true,
+      "scores": [
+        6.97,
+        3.83,
+        2,
+        1.25,
+        -2,
+        -3.83,
+        -6.97
+      ],
+      "male_tiers": [
+        "94-118",
+        "90-93.9 ; 118.1-122",
+        "86-90 ; 122-126",
+        "82-86 ; 126-130",
+        "78-82 ; 130-134",
+        "76-78 ; 134-136",
+        "<76 ; >136"
+      ],
+      "female_tiers": [
+        "96-119",
+        "92-95.9 ; 119.1-123",
+        "88-92 ; 123-127",
+        "84-88 ; 127-131",
+        "80-84 ; 131-135",
+        "78-80 ; 135-137",
+        "<78 ; >137"
+      ],
+      "formula": "Angle: columella -> subnasale -> upper-lip landmark",
+      "faceiq_male_ideal": "97.0-114.0",
+      "asian_note": "В клинической фотограмметрии Восточной Азии норма ~95-102° (до 104°), а при естественной бимаксиллярной протрузии часто <90°; у женщин выше ротация кончика."
+    },
+    {
+      "code": "MENTOLABIAL",
+      "ru": "Подбородочно-губной угол",
+      "group": "jaw",
+      "tier_mode": "two_sided",
+      "id": 9,
+      "rizza_id": 109,
+      "name": "Mentolabial Angle",
+      "unit": "deg",
+      "computable_2d": true,
+      "gender_dependent": false,
+      "scores": [
+        6.11,
+        3.36,
+        1.68,
+        0.85,
+        -1.68,
+        -3.36,
+        -6.11
+      ],
+      "male_tiers": [
+        "110-130",
+        "106-109.9 ; 130.1-134",
+        "102-106 ; 134-138",
+        "98-102 ; 138-142",
+        "94-98 ; 142-146",
+        "90-94 ; 146-150",
+        "<90 ; >150"
+      ],
+      "formula": "Angle: lower lip -> sublabiale -> pogonion",
+      "faceiq_male_ideal": "111.0-127.0",
+      "asian_note": "Чувствителен к полноте нижней губы и наклону нижних резцов (L1-NB)."
+    },
+    {
+      "code": "TOTAL_CONVEXITY",
+      "ru": "Полная выпуклость профиля",
+      "group": "brow",
+      "tier_mode": "two_sided",
+      "id": 10,
+      "rizza_id": 110,
+      "name": "Total Facial Convexity",
+      "unit": "deg",
+      "computable_2d": true,
+      "gender_dependent": false,
+      "scores": [
+        7.36,
+        4,
+        2.2,
+        1.32,
+        -2.2,
+        -4,
+        -7.36
+      ],
+      "male_tiers": [
+        "137-148",
+        "135-136.9 ; 148.1-150",
+        "133-135 ; 150-152",
+        "131-133 ; 152-154",
+        "129-131 ; 154-156",
+        "127-129 ; 156-158",
+        "<127 ; >158"
+      ],
+      "formula": "Oriented angle: glabella -> pronasale -> pogonion",
+      "faceiq_male_ideal": "140.0-147.0",
+      "asian_note": "Из-за меньшей проекции кончика носа и подбородка распределение в Восточной Азии смещено относительно европейцев."
+    },
+    {
+      "code": "ORBITAL_VECTOR",
+      "ru": "Орбитальный вектор",
+      "group": "brow",
+      "tier_mode": "qualitative",
+      "id": 11,
+      "rizza_id": 111,
+      "name": "Orbital Vector",
+      "unit": "qualitative",
+      "computable_2d": "relative_only",
+      "gender_dependent": false,
+      "scores": [
+        7.25,
+        3.98,
+        1.8,
+        -3.98,
+        -7.25
+      ],
+      "male_tiers": [
+        "Positive",
+        "Slightly positive",
+        "Neutral",
+        "Slightly negative",
+        "Negative"
+      ],
+      "formula": "(Orbitale x - corneal-apex x) in oriented side image; >0 = positive",
+      "faceiq_male_ideal": "1.00-10.00 mm",
+      "asian_note": "Определяется положением подглазничного края относительно роговицы; положительный/нейтральный вектор снижает провисание под глазами."
+    },
+    {
+      "code": "CONVEXITY_N",
+      "ru": "Выпуклость лица (назион)",
+      "group": "brow",
+      "tier_mode": "two_sided",
+      "id": 12,
+      "rizza_id": 112,
+      "name": "Facial Convexity (Nasion)",
+      "unit": "deg",
+      "computable_2d": true,
+      "gender_dependent": false,
+      "scores": [
+        5.27,
+        2.8,
+        1.58,
+        0.79,
+        -2.8
+      ],
+      "male_tiers": [
+        "163-171",
+        "161-162.9 ; 171.1-173",
+        "159-161 ; 173-175",
+        "157-159 ; 175-177",
+        "<157 ; >177"
+      ],
+      "formula": "Oriented angle: nasion -> subnasale -> pogonion",
+      "faceiq_male_ideal": "163.0-166.0",
+      "asian_note": "См. Facial Convexity (Glabella): зависит от средней трети и бимаксиллярной полноты."
+    },
+    {
+      "code": "NASAL_PROJ",
+      "ru": "Проекция носа (Goode)",
+      "group": "nose",
+      "tier_mode": "two_sided",
+      "id": 13,
+      "rizza_id": 113,
+      "name": "Nasal Projection",
+      "unit": "ratio",
+      "computable_2d": true,
+      "gender_dependent": true,
+      "scores": [
+        5.5,
+        3,
+        1.65,
+        0.82
+      ],
+      "male_tiers": [
+        "0.55-0.68",
+        "0.50-0.54 ; 0.69-0.73",
+        "0.45-0.50 ; 0.73-0.78",
+        "<0.45 ; >0.78"
+      ],
+      "female_tiers": [
+        "0.55-0.60",
+        "0.50-0.54 ; 0.61-0.65",
+        "0.45-0.50 ; 0.65-0.70",
+        "<0.45 ; >0.70"
+      ],
+      "formula": "Horizontal subalare-to-tip projection / tip-to-extended-dorsum length (Goode ratio)",
+      "faceiq_male_ideal": "0.58-0.65",
+      "asian_note": "У восточноазиатов природная проекция носа обычно ниже европейских 0.55-0.68."
+    },
+    {
+      "code": "NASAL_WH",
+      "ru": "Отношение проекции к высоте носа",
+      "group": "nose",
+      "tier_mode": "two_sided",
+      "id": 14,
+      "rizza_id": 114,
+      "name": "Nasal Width To Height Projection",
+      "unit": "ratio",
+      "computable_2d": true,
+      "gender_dependent": true,
+      "scores": [
+        5.5,
+        3,
+        1.65,
+        0.82
+      ],
+      "male_tiers": [
+        "0.62-0.88",
+        "0.57-0.61 ; 0.89-0.93",
+        "0.52-0.57 ; 0.93-0.98",
+        "<0.52 ; >0.98"
+      ],
+      "female_tiers": [
+        "0.68-0.93",
+        "0.63-0.67 ; 0.94-0.98",
+        "0.58-0.63 ; 0.98-1.03",
+        "<0.58 ; >1.03"
+      ],
+      "formula": "|Tip x - subalare x| / |corneal-apex y - tip y|",
+      "faceiq_male_ideal": "0.67-0.83",
+      "asian_note": null
+    },
+    {
+      "code": "E_LINE",
+      "ru": "Линия Риккеттса (E-line)",
+      "group": "nose",
+      "tier_mode": "lip_line",
+      "id": 15,
+      "rizza_id": 115,
+      "name": "Rickett's E Line",
+      "unit": "lip_line",
+      "computable_2d": "relative_only",
+      "gender_dependent": false,
+      "scores": [
+        6.25,
+        2.5,
+        0
+      ],
+      "male_tiers": [
+        "UL -4mm, LL -2mm / ratio close to 50%",
+        "Deviates >25% from 50% ratio",
+        "Lip touches/crosses line or upper lip protrudes"
+      ],
+      "formula": "Perpendicular distances of upper & lower lips to pronasale-pogonion line",
+      "faceiq_male_ideal": "UL 1.20-5.80 mm, LL 1.10-4.40 mm (behind line)",
+      "asian_note": "Критичный этнический сдвиг: у восточноазиатов и казахов губы в норме касаются E-line или лежат на 0..+2 мм впереди; оценивать по европейскому стандарту (-4/-2 мм) ошибочно."
+    },
+    {
+      "code": "H_LINE",
+      "ru": "Линия Холдуэя (H-line)",
+      "group": "nose",
+      "tier_mode": "lip_line",
+      "id": 16,
+      "rizza_id": 116,
+      "name": "Holdaway H Line",
+      "unit": "lip_line",
+      "computable_2d": "relative_only",
+      "gender_dependent": false,
+      "scores": [
+        6.25,
+        2.5,
+        0
+      ],
+      "male_tiers": [
+        "Lower lip touches the line",
+        "Lower lip slightly behind the line",
+        "Lower lip crosses or sits well behind it"
+      ],
+      "formula": "Signed perpendicular lower-lip distance to upper-lip-pogonion line",
+      "faceiq_male_ideal": "-0.20 to 1.20 mm",
+      "asian_note": null
+    },
+    {
+      "code": "S_LINE",
+      "ru": "Линия Штайнера (S-line)",
+      "group": "nose",
+      "tier_mode": "lip_line",
+      "id": 17,
+      "rizza_id": 117,
+      "name": "Steiner S Line",
+      "unit": "lip_line",
+      "computable_2d": "relative_only",
+      "gender_dependent": false,
+      "scores": [
+        6.25,
+        2.5,
+        0
+      ],
+      "male_tiers": [
+        "Both lips touch the line",
+        "One lip is behind the line",
+        "A lip crosses or both lips far behind"
+      ],
+      "formula": "Perpendicular distances of upper & lower lips to midpoint of columella-subnasale S-curve -> pogonion",
+      "faceiq_male_ideal": "-0.40 to 1.40 mm",
+      "asian_note": "Надёжнее E-line для азиатских и казахских лиц: в норме губы на линии или слегка впереди, с выраженным половым диморфизмом."
+    },
+    {
+      "code": "BURSTONE",
+      "ru": "Линия Берстоуна (B-line)",
+      "group": "nose",
+      "tier_mode": "lip_line",
+      "id": 18,
+      "rizza_id": 118,
+      "name": "Burstone Line",
+      "unit": "lip_line",
+      "computable_2d": "relative_only",
+      "gender_dependent": false,
+      "scores": [
+        6.25,
+        2.5,
+        0
+      ],
+      "male_tiers": [
+        "UL ~3.5mm, LL ~2.2mm / LL:UL ~63%",
+        "Upper and lower lips roughly equal distance",
+        "Lower lip protrudes (underbite) or on/behind line"
+      ],
+      "formula": "Perpendicular distances of upper & lower lips to subnasale-pogonion line",
+      "faceiq_male_ideal": "UL -5.20 to -1.80 mm, LL -3.20 to -0.80 mm",
+      "asian_note": "Не зависит от длины кончика носа, но зависит от полноты губ."
+    },
+    {
+      "code": "RECESSION_FH",
+      "ru": "Выступ подбородка к Франкфурту",
+      "group": "jaw",
+      "tier_mode": "qualitative",
+      "id": 19,
+      "rizza_id": 119,
+      "name": "Recession Relative To Frankfort Plane",
+      "unit": "qualitative",
+      "computable_2d": "relative_only",
+      "gender_dependent": false,
+      "scores": [
+        6.25,
+        2.5,
+        0,
+        -6.25
+      ],
+      "male_tiers": [
+        "Aligned with or beyond brow ridge",
+        "Falls slightly short",
+        "Moderate jaw recession",
+        "Severe recession / bird-like profile"
+      ],
+      "formula": "(Pogonion x - nasion x) in Frankfort-oriented side image",
+      "faceiq_male_ideal": "1.50-15.00 mm",
+      "asian_note": null
+    },
+    {
+      "code": "GONION_MOUTH",
+      "ru": "Гонион к линии смыкания губ",
+      "group": "jaw",
+      "tier_mode": "qualitative",
+      "id": 20,
+      "rizza_id": 120,
+      "name": "Gonion To Mouth Relationship",
+      "unit": "qualitative",
+      "computable_2d": "relative_only",
+      "gender_dependent": false,
+      "scores": [
+        6.25,
+        2.5,
+        0,
+        -6.25
+      ],
+      "male_tiers": [
+        "Below the mouth closure",
+        "At the mouth closure",
+        "Slightly above the mouth closure",
+        "Significantly above"
+      ],
+      "formula": "Vertical difference (constructed gonion y - mouth-corner y) in Frankfort-oriented image",
+      "faceiq_male_ideal": "15.00-45.00 mm",
+      "asian_note": null
+    },
+    {
+      "code": "NASOMENTAL",
+      "ru": "Носоподбородочный угол",
+      "group": "nose",
+      "tier_mode": "two_sided",
+      "id": 21,
+      "rizza_id": 121,
+      "name": "Nasomental Angle",
+      "unit": "deg",
+      "computable_2d": true,
+      "gender_dependent": false,
+      "scores": [
+        5.16,
+        2.83,
+        1.54,
+        0.77,
+        -1.54,
+        -2.83,
+        -5.16
+      ],
+      "male_tiers": [
+        "120-132",
+        "117-120 ; 132-135",
+        "114-117 ; 135-138",
+        "111-114 ; 138-141",
+        "108-111 ; 141-144",
+        "105-108 ; 144-147",
+        "<105 ; >147"
+      ],
+      "formula": "Angle: nasion -> pronasale -> pogonion",
+      "faceiq_male_ideal": "126.0-131.0",
+      "asian_note": null
+    },
+    {
+      "code": "BROWRIDGE",
+      "ru": "Наклон надбровья",
+      "group": "brow",
+      "tier_mode": "two_sided",
+      "id": 22,
+      "rizza_id": 122,
+      "name": "Browridge Inclination Angle",
+      "unit": "deg",
+      "computable_2d": true,
+      "gender_dependent": true,
+      "scores": [
+        4,
+        2.2,
+        1.1,
+        0.6,
+        -1.1,
+        -2.2,
+        -4
+      ],
+      "male_tiers": [
+        "12-23",
+        "9-11.9 ; 23.1-26",
+        "6-9 ; 26-29",
+        "4-6 ; 29-31",
+        "0-4 ; 31-35",
+        "-4-0 ; 35-39",
+        "<-4 ; >39"
+      ],
+      "female_tiers": [
+        "10-19",
+        "7-9.9 ; 19.1-22",
+        "4-7 ; 22-25",
+        "2-4 ; 25-27",
+        "-2-2 ; 27-31",
+        "-6--2 ; 31-35",
+        "<-6 ; >35"
+      ],
+      "formula": "Acute angle between hairline-glabella line and vertical",
+      "faceiq_male_ideal": "15.0-22.0",
+      "asian_note": "В Восточной Азии лоб нередко более вертикальный и выпуклый (Wu et al., 2015), без выраженного надбровного валика."
+    },
+    {
+      "code": "NASAL_TIP",
+      "ru": "Угол кончика носа",
+      "group": "nose",
+      "tier_mode": "two_sided",
+      "id": 23,
+      "rizza_id": 123,
+      "name": "Nasal Tip Angle",
+      "unit": "deg",
+      "computable_2d": true,
+      "gender_dependent": false,
+      "scores": [
+        4,
+        2.2,
+        1.1,
+        0.6,
+        -1.1,
+        -2.2,
+        -4
+      ],
+      "male_tiers": [
+        "90-105",
+        "85-89.9 ; 105.1-110",
+        "80-85 ; 110-115",
+        "75-80 ; 115-120",
+        "70-75 ; 120-125",
+        "65-70 ; 125-130",
+        "<65 ; >130"
+      ],
+      "formula": "Rizza: angle between nasal dorsum tangent and columella tangent (FaceIQ variant: supratip -> pronasale -> infratip, ideal 128.5-138.5)",
+      "faceiq_male_ideal": "128.5-138.5 (supratip-pronasale-infratip)",
+      "asian_note": "Важно не путать две разных конструкции (касательные Rizza 90-105° vs 3-точечный угол FaceIQ 128.5-138.5°)."
+    },
+    {
+      "code": "NBSA_SNA",
+      "ru": "Разница углов NBSA − SNA",
+      "group": "brow",
+      "tier_mode": "two_sided",
+      "id": 24,
+      "rizza_id": 124,
+      "name": "NBSA - SNA",
+      "unit": "deg",
+      "computable_2d": false,
+      "gender_dependent": false,
+      "scores": [
+        3.77,
+        2.07,
+        1.13,
+        0.57,
+        -1.13,
+        -2.07,
+        -3.77
+      ],
+      "male_tiers": [
+        "12-18",
+        "10-12 ; 18-20",
+        "8-10 ; 20-22",
+        "6-8 ; 22-24",
+        "4-6 ; 24-26",
+        "2-4 ; 26-28",
+        "<2 ; >28"
+      ],
+      "formula": "Cephalometric skull-base / maxillary angle difference (requires lateral X-ray / TRG)",
+      "faceiq_male_ideal": null,
+      "asian_note": "Не измеряется честно по обычному 2D-фото без цефалометрического рентгена."
+    },
+    {
+      "code": "LOWER_THIRD_PROP",
+      "ru": "Пропорция нижней трети",
+      "group": "jaw",
+      "tier_mode": "two_sided",
+      "id": 25,
+      "rizza_id": 125,
+      "name": "Lower Third Proportion",
+      "unit": "ratio",
+      "computable_2d": true,
+      "gender_dependent": false,
+      "scores": [
+        3.2,
+        1.73,
+        0.95,
+        0.48,
+        -0.95,
+        -1.73,
+        -3.2
+      ],
+      "male_tiers": [
+        "0.43-0.56",
+        "0.395-0.43 ; 0.56-0.595",
+        "0.36-0.395 ; 0.595-0.63",
+        "0.325-0.36 ; 0.63-0.665",
+        "0.29-0.325 ; 0.665-0.70",
+        "0.255-0.29 ; 0.70-0.735",
+        "<0.255 ; >0.735"
+      ],
+      "formula": "Subnasale-to-menton length / horizontal jaw width at stomion level (subnasale-menton line to posterior jaw/gonion x)",
+      "faceiq_male_ideal": null,
+      "asian_note": null
+    },
+    {
+      "code": "MAXILLA_PROJ",
+      "ru": "Проекция максиллы",
+      "group": "brow",
+      "tier_mode": "one_sided_high",
+      "id": 26,
+      "rizza_id": 126,
+      "name": "Maxilla Projection Ratio",
+      "unit": "ratio",
+      "computable_2d": true,
+      "gender_dependent": false,
+      "scores": [
+        4,
+        2.2,
+        1.1,
+        0.53,
+        -1.1,
+        -2.2,
+        -4
+      ],
+      "male_tiers": [
+        "0.6+",
+        "0.54-0.60",
+        "0.48-0.54",
+        "0.42-0.48",
+        "0.36-0.42",
+        "0.30-0.36",
+        "<0.30"
+      ],
+      "formula": "Horizontal lateral-canthus-to-alar-crease projection / vertical lateral-canthus-to-alar-crease drop",
+      "faceiq_male_ideal": null,
+      "asian_note": null
+    },
+    {
+      "code": "FACIAL_DEPTH",
+      "ru": "Глубина к высоте профиля",
+      "group": "brow",
+      "tier_mode": "one_sided_high",
+      "id": 27,
+      "rizza_id": 127,
+      "name": "Facial Depth Ratio",
+      "unit": "ratio",
+      "computable_2d": true,
+      "gender_dependent": false,
+      "scores": [
+        4.16,
+        2.28,
+        1.14,
+        0.57,
+        -1.14,
+        -2.28,
+        -4.16
+      ],
+      "male_tiers": [
+        "1.3+",
+        "1.24-1.30",
+        "1.18-1.24",
+        "1.12-1.18",
+        "1.06-1.12",
+        "1.00-1.06",
+        "<1.00"
+      ],
+      "formula": "Tragus-to-subnasale distance / nasion-to-sublabiale distance",
+      "faceiq_male_ideal": "1.30-1.44",
+      "asian_note": null
+    }
+  ]
+}

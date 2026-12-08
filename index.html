@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Ayna — гармония лица в цифрах</title>
-  <meta name="description" content="41 соотношение лица анфас (мужские нормы: Восточная Азия и Европа). Анализ прямо в браузере — фото никуда не загружается.">
+  <meta name="description" content="41 соотношение анфас (Азия и Европа, мужские нормы) и 27 метрик профиля (европейские нормы, муж. и жен.). Анализ прямо в браузере.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,400;0,500;1,400&display=swap" rel="stylesheet">
@@ -38,20 +38,27 @@
       <div class="hero-copy">
         <div class="trust"><span class="dot"></span>Фото не покидает твоё устройство</div>
         <h1>Твоё лицо.<br><span class="serif-i">В цифрах.</span></h1>
-        <p class="lede">Все 41 соотношение анфас: глаза, скулы, нос, губы, челюсть, шея. Переключение между азиатским и европейским стандартом без подгонки и завышения баллов.</p>
+        <p class="lede">41 соотношение анфас (Восточная Азия и Европа, муж.) и 27 метрик профиля (европейские нормы, муж. / жен.) без подгонки и завышения баллов.</p>
 
         <div class="upload" id="upload">
+          <div class="upload-head">
+            <div class="toggle" id="upload-view-toggle" aria-label="Ракурс анализа">
+              <button class="on" data-v="frontal">Анфас · 41</button>
+              <button data-v="profile">Профиль · 27</button>
+            </div>
+            <span class="norm-pill" id="upload-norm-hint">Азия / Европа · муж.</span>
+          </div>
           <label class="drop" id="drop" tabindex="0">
             <input type="file" id="file" accept="image/*" hidden>
             <span class="drop-icon">
               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#18181b" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></svg>
             </span>
-            <span class="drop-title">Загрузи фото анфас</span>
-            <span class="drop-sub">Перетащи сюда или нажми. Лицо прямо, нейтральное выражение, ровный свет.</span>
+            <span class="drop-title" id="drop-title">Загрузи фото анфас</span>
+            <span class="drop-sub" id="drop-sub">Перетащи сюда или нажми. Лицо прямо, нейтральное выражение, ровный свет.</span>
             <span class="btn" style="margin-top:4px">Выбрать фото</span>
           </label>
           <div class="upload-foot">
-            <div class="tips">
+            <div class="tips" id="upload-tips">
               <span class="chip">↔ без наклона головы</span>
               <span class="chip">📏 камера с 1.5 м+</span>
               <span class="chip">😐 без улыбки</span>
@@ -104,9 +111,13 @@
       <div class="an-head">
         <div style="display:grid;gap:10px">
           <span class="eyebrow">Результат анализа</span>
-          <h2>Гармония анфас</h2>
+          <h2 id="an-title">Гармония анфас</h2>
         </div>
-        <div style="display:flex;gap:10px;flex-wrap:wrap">
+        <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+          <div class="toggle" id="an-view-toggle" aria-label="Ракурс анализа">
+            <button class="on" data-v="frontal">Анфас</button>
+            <button data-v="profile">Профиль</button>
+          </div>
           <button class="btn ghost small" id="export-html" hidden>Сохранить HTML</button>
           <button class="btn ghost small" data-pick>Другое фото</button>
           <button class="btn small" id="back">На главную</button>
@@ -144,6 +155,7 @@
               <button data-v="none">Фото</button>
             </div>
             <div class="tool-links">
+              <button class="link-btn" id="guide-reopen" hidden>Пошагово</button>
               <button class="link-btn" id="reset-points">Сбросить точки</button>
               <button class="link-btn" id="handles-toggle">Скрыть точки</button>
             </div>
@@ -152,7 +164,28 @@
 
         <div class="an-main">
           <div class="panel photo-extra">
-          <p class="hint">Жёлтые точки — все точки выбранного замера. Наведи, чтобы увидеть название; перетащи, если стоит неточно (появится лупа) — баллы пересчитаются сразу. Стрелки ‹ › или ← → на клавиатуре листают метрики. Приблизить: кнопка +, двойной клик, щипок пальцами или Ctrl + колесо; приближенное фото двигается перетаскиванием.</p>
+          <div class="profile-guide" id="profile-guide" hidden>
+            <div class="pg-top">
+              <span class="eyebrow" id="pg-step">Точка 1 из 20</span>
+              <div class="toggle" id="facing-toggle" aria-label="Направление профиля">
+                <button class="on" data-v="right">Лицом вправо →</button>
+                <button data-v="left">← Лицом влево</button>
+              </div>
+            </div>
+            <div class="pg-body">
+              <div>
+                <div class="pg-title" id="pg-title">Порион (козелок)</div>
+                <div class="pg-sub" id="pg-hint">Верхний край козелка / слухового прохода</div>
+              </div>
+              <div class="pg-actions">
+                <button class="link-btn" id="pg-prev">Назад</button>
+                <button class="link-btn" id="pg-skip">Пропустить</button>
+                <button class="btn small" id="pg-done">Готово</button>
+              </div>
+            </div>
+            <div class="bar"><i id="pg-bar" style="width:5%"></i></div>
+          </div>
+          <p class="hint" id="stage-hint">Жёлтые точки — все точки выбранного замера. Наведи, чтобы увидеть название; перетащи, если стоит неточно (появится лупа) — баллы пересчитаются сразу. Стрелки ‹ › или ← → на клавиатуре листают метрики. Приблизить: кнопка +, двойной клик, щипок пальцами или Ctrl + колесо; приближенное фото двигается перетаскиванием.</p>
           <div class="warn" id="warnings"></div>
           </div>
           <div class="panel score-panel">
@@ -170,6 +203,11 @@
                 <div class="toggle" id="norm-toggle" aria-label="Норма оценки">
                   <button class="on" data-v="asian">Азия</button>
                   <button data-v="european">Европа</button>
+                </div>
+                <span class="norm-pill" id="profile-norm-badge" hidden>Только европейские нормы</span>
+                <div class="toggle" id="gender-toggle" aria-label="Пол" hidden>
+                  <button class="on" data-v="male">Муж.</button>
+                  <button data-v="female">Жен.</button>
                 </div>
                 <div class="toggle" id="mode-toggle">
                   <button class="on" data-v="tiers">По тирам таблицы</button>
@@ -195,10 +233,10 @@
         <h2>Четыре шага. <span class="serif-i">Без регистрации.</span></h2>
       </div>
       <div class="steps">
-        <div class="step reveal"><span class="num">01</span><h3>Фото</h3><p>Анфас, лицо прямо, нейтральное выражение. Лучше снимать с расстояния — селфи на вытянутой руке расширяет нос.</p></div>
-        <div class="step reveal"><span class="num">02</span><h3>478 точек</h3><p>Нейросеть размечает лицо прямо в браузере. Фото не отправляется на сервер.</p></div>
-        <div class="step reveal"><span class="num">03</span><h3>Поправка</h3><p>Линию волос, углы челюсти и виски по фото найти трудно — их можно подвинуть руками за пару секунд.</p></div>
-        <div class="step reveal"><span class="num">04</span><h3>Отчёт</h3><p>Балл из 100, три группы метрик и каждое соотношение с идеальным диапазоном.</p></div>
+        <div class="step reveal"><span class="num">01</span><h3>Фото</h3><p>Анфас или строгий профиль 90° без наклона головы. Лучше снимать с 1.5 м+ — близкое селфи искажает нос.</p></div>
+        <div class="step reveal"><span class="num">02</span><h3>Разметка</h3><p>Анфас размечается нейросетью (478 точек); в профиле — удобный пошаговый клик по 20 точкам с лупой и зумом 6×.</p></div>
+        <div class="step reveal"><span class="num">03</span><h3>Поправка</h3><p>Линию волос, углы челюсти и порион можно подправить руками за пару секунд — расчёт пересчитается мгновенно.</p></div>
+        <div class="step reveal"><span class="num">04</span><h3>Отчёт</h3><p>Балл из 100, три группы метрик, градиентная шкала отклонений и экспорт полного отчёта в автономный HTML.</p></div>
       </div>
     </div>
   </section>
@@ -240,8 +278,8 @@
   <section>
     <div class="container features">
       <div class="feature reveal"><span class="eyebrow">Приватность</span><h3>Фото остаётся у тебя</h3><p>Разметка и расчёт идут на твоём устройстве. Мы не храним и не видим фотографии.</p></div>
-      <div class="feature reveal"><span class="eyebrow">Таблица анфас</span><h3>Азия и Европа (мужские нормы)</h3><p>База — 41 соотношение анфас: восточноазиатская таблица и европейские мужские ориентиры (looksmax.org 2441681). Женские таблицы и калибровка под Центральную Азию пока отсутствуют.</p></div>
-      <div class="feature reveal"><span class="eyebrow">Честно</span><h3>Видно, что как считается</h3><p>У каждого числа есть формула и идеальный диапазон. Метрики с неточными точками (челюсть, виски, линия волос) явно помечены.</p></div>
+      <div class="feature reveal"><span class="eyebrow">Анфас · 41 метрика</span><h3>Азия и Европа (мужские нормы)</h3><p>Восточноазиатская таблица и европейские мужские ориентиры (looksmax.org 2441681). Женских таблиц анфас в базе пока нет.</p></div>
+      <div class="feature reveal"><span class="eyebrow">Профиль · 27 метрик</span><h3>Только европейские нормы</h3><p>Модель Rizza (мужские и женские диапазоны, выравнивание по горизонтали Франкфурта). Отдельных азиатских тиров профиля нет — сдвиги приведены справочно.</p></div>
     </div>
   </section>
 
@@ -259,7 +297,8 @@
         <details><summary>Куда уходит моё фото?</summary><p>Никуда. Модель разметки загружается в браузер, а расчёт идёт на устройстве.</p></details>
         <details><summary>Зачем двигать точки руками?</summary><p>Линию волос мы ищем автоматически, но чёлка, залысины или светлые волосы могут её сбить. Углы челюсти и виски под кожей по фото видны плохо. Две секунды ручной поправки сильно повышают точность.</p></details>
         <details><summary>Насколько это точно?</summary><p>Эталон — усреднённое лицо 100 привлекательных азиатских мужчин. На нём строгая разметка даёт около 81+ из 100 по тирам таблицы: снижение в основном связано с более узкой челюстью (~78% против стандарта 84.5–92%, что согласуется с исследованиями привлекательности восточноазиатских лиц, Wu et al., 2015). Доступны мужские нормы для Восточной Азии и Европы (женские таблицы в базу не добавлялись). Углы челюсти, виски, шею, внутренний уголок глаза (MCA) и линию волос по фото стоит проверять вручную. Главные источники ошибки на реальных фото — наклон или поворот головы и съёмка с близкого расстояния.</p></details>
-        <details><summary>Каких метрик пока нет?</summary><p>В анфас уже считаются все 41 соотношение из таблицы. Ширина шеи (Neck width) автоматически скрывается, если шея обрезана кадром; её края и внутренний уголок глаза (MCA) при необходимости можно поправить вручную на приближении.</p></details>
+        <details><summary>Почему в профиле нет азиатской нормы?</summary><p>В открытых источниках отсутствуют 7-тировые таблицы бокового профиля для восточно- и центральноазиатских лиц — мы не выдумываем тиры без данных. Для профиля доступны европейские мужские и женские нормы (Rizza, 27 метрик), а научные ориентиры по Азии указаны справочно в описании метрик.</p></details>
+        <details><summary>Каких метрик пока нет?</summary><p>Анфас считает все 41 соотношение (ширина шеи скрывается, если шея обрезана кадром). В профиле считаются 26 из 27 метрик по 2D-фото; NBSA − SNA требует боковой рентген-снимок (ТРГ) и честно помечена как недоступная по фото.</p></details>
       </div>
     </div>
   </section>

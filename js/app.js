@@ -1,6 +1,13 @@
 // Ayna — UI: photo in, landmarks, draggable points, report out. Everything runs in the browser.
 import { METRICS, POINT_RU, SELFIE_SENSITIVE, UNRELIABLE_KEYS, extractPoints, computeAll, partGeometry, isAngular, editableKeys } from "./metrics.js";
 import { loadSheet, scoreAll, tiersFor, rangePercent, fmtRange, fmtVal } from "./scoring.js";
+import {
+  PROFILE_POINTS, PROFILE_POINT_RU, PROFILE_CONTOUR, PROFILE_METRICS,
+  defaultProfilePoints, flipProfilePoints, computeProfileAll, profilePartGeometry, profileEditableKeys,
+} from "./profile-metrics.js";
+import {
+  loadProfileSheet, scoreProfileAll, fmtProfileIdeal, fmtProfileVal, profileBarClass, profileRangePercent,
+} from "./profile-scoring.js";
 
 const MP_VERSION = "0.10.14";
 const MP_BASE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}`;
@@ -10,19 +17,46 @@ const MAX_SIDE = 1400;
 
 const GROUP_RU = { MIR: "Главные", RWHI: "Высокая важность", LIR: "Дополнительные" };
 const GROUP_SUB = { MIR: "45% балла", RWHI: "40% балла", LIR: "15% балла" };
+const P_GROUP_RU = { jaw: "Челюсть и шея", nose: "Нос и губы", brow: "Лоб, глаза и профиль" };
+const P_GROUP_SUB = { jaw: "64.6 / 180", nose: "59.0 / 180", brow: "56.4 / 180" };
 // Part colours: A white, B sky, C amber, D green, angles rose / violet.
 const COLORS = { A: "#ffffff", B: "#7dd3fc", C: "#fcd34d", D: "#86efac", "∠": "#fda4af", "∠1": "#fda4af", "∠2": "#c4b5fd" };
 const LOUPE_ZOOM = 3;
 
 const $ = (s) => document.querySelector(s);
 const state = {
-  sheet: null, vision: null, files: null, landmarker: null, segmenter: null,
+  view: "frontal", uploadView: "frontal",
+  sheet: null, profileSheet: null, vision: null, files: null, landmarker: null, segmenter: null,
   image: null, W: 0, H: 0, landmarks: null, P: null, P0: null, result: null, scores: null,
-  mode: "tiers", norm: "asian", overlay: "lines", active: "ESR", handles: true, blend: null, hairAuto: false,
-  hairManual: false, pose: null, objectURL: null, foreheadCut: false,
-  touched: new Set(), exifFocal35: null,
+  mode: "tiers", norm: "asian", gender: "male", overlay: "lines", active: "ESR", handles: true, blend: null,
+  hairAuto: false, hairManual: false, pose: null, objectURL: null, foreheadCut: false,
+  touched: new Set(), exifFocal35: null, multi: false,
+  profileFacing: "right",
+  profileGuide: { active: false, step: 0, placed: new Set() },
+  sessions: { frontal: null, profile: null },
 };
 window.__ayna = state; // handy for debugging in the console
+
+function groupsForView() {
+  return state.view === "profile"
+    ? { names: P_GROUP_RU, subs: P_GROUP_SUB }
+    : { names: GROUP_RU, subs: GROUP_SUB };
+}
+
+function setUploadView(v) {
+  state.uploadView = v;
+  document.querySelectorAll("#upload-view-toggle button").forEach((b) => b.classList.toggle("on", b.dataset.v === v));
+  const isP = v === "profile";
+  $("#upload-norm-hint").textContent = isP ? "Только европейские нормы · муж. / жен." : "Азия / Европа · муж.";
+  $("#drop-title").textContent = isP ? "Загрузи фото в профиль 90°" : "Загрузи фото анфас";
+  $("#drop-sub").textContent = isP
+    ? "Перетащи сюда или нажми. Строгий боковой ракурс 90°, видны ухо и линия челюсти, губы расслаблены."
+    : "Перетащи сюда или нажми. Лицо прямо, нейтральное выражение, ровный свет.";
+  $("#upload-tips").innerHTML = isP
+    ? `<span class="chip">↔ профиль строго 90°</span><span class="chip">👂 ухо и шея открыты</span><span class="chip">😐 зубы сомкнуты</span>`
+    : `<span class="chip">↔ без наклона головы</span><span class="chip">📏 камера с 1.5 м+</span><span class="chip">😐 без улыбки</span>`;
+  $("#demo").hidden = isP;
+}
 
 // ---------- reveal on scroll ----------
 const io = new IntersectionObserver((es) => es.forEach((e) => e.isIntersecting && e.target.classList.add("in")), { threshold: 0.12 });
@@ -80,10 +114,15 @@ async function readExifFocal35(file) {
 
 async function handleFile(f) {
   if (!f.type.startsWith("image/")) return showError("Это не изображение. Загрузи фото в JPG или PNG.");
-  if (state.objectURL) URL.revokeObjectURL(state.objectURL); // free the previous photo
-  state.objectURL = URL.createObjectURL(f);
+  const targetView = $("#analysis").hidden ? state.uploadView : state.view;
+  const oldSessUrl = state.sessions[targetView]?.objectURL;
+  if (oldSessUrl && oldSessUrl !== state.objectURL) URL.revokeObjectURL(oldSessUrl);
+  if (state.view === targetView && state.objectURL) URL.revokeObjectURL(state.objectURL);
+  const url = URL.createObjectURL(f);
+  state.objectURL = url;
   const focal = await readExifFocal35(f);
-  analyze(state.objectURL, focal);
+  if (targetView === "profile") analyzeProfile(url, focal);
+  else analyze(url, focal);
   fileInput.value = "";
 }
 
@@ -104,8 +143,65 @@ function bindToggle(sel, key, after) {
   });
 }
 bindToggle("#norm-toggle", "norm", () => render());
+bindToggle("#gender-toggle", "gender", () => render());
 bindToggle("#mode-toggle", "mode", () => render());
 bindToggle("#overlay-toggle", "overlay", () => { buildHandles(); draw(); });
+
+$("#upload-view-toggle").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  setUploadView(b.dataset.v);
+});
+
+$("#an-view-toggle").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  const next = b.dataset.v;
+  if (next === state.view) return;
+  saveSession();
+  const cached = state.sessions[next];
+  if (cached && cached.image) {
+    restoreSession(next, cached);
+  } else {
+    setUploadView(next);
+    goHome();
+    $("#upload").scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+});
+
+$("#facing-toggle").addEventListener("click", (e) => {
+  const b = e.target.closest("button"); if (!b) return;
+  const dir = b.dataset.v;
+  if (dir === state.profileFacing || !state.P) return;
+  state.profileFacing = dir;
+  $("#facing-toggle").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x.dataset.v === dir));
+  state.P = flipProfilePoints(state.P, state.W);
+  if (state.P0) state.P0 = flipProfilePoints(state.P0, state.W);
+  placeHandles();
+  render();
+});
+
+$("#pg-prev").addEventListener("click", () => {
+  if (state.profileGuide.step > 0) { state.profileGuide.step -= 1; updateGuideUI(); buildHandles(); }
+});
+$("#pg-skip").addEventListener("click", () => {
+  advanceGuideStep();
+});
+$("#pg-done").addEventListener("click", () => {
+  state.profileGuide.active = false;
+  syncViewChrome();
+  buildHandles();
+  draw();
+});
+$("#guide-reopen").addEventListener("click", () => {
+  state.profileGuide.active = true;
+  if (state.overlay !== "lines") {
+    state.overlay = "lines";
+    document.querySelectorAll("#overlay-toggle button").forEach((b) => b.classList.toggle("on", b.dataset.v === "lines"));
+  }
+  syncViewChrome();
+  buildHandles();
+  draw();
+});
+
 $("#handles-toggle").addEventListener("click", () => {
   state.handles = !state.handles;
   $("#stage").classList.toggle("hide-handles", !state.handles);
@@ -116,10 +212,111 @@ $("#reset-points").addEventListener("click", () => {
   state.P = clonePts(state.P0);
   state.hairManual = false;
   state.touched.clear();
-  placeHandles();
+  if (state.view === "profile") {
+    state.profileGuide.placed.clear();
+    state.profileGuide.step = 0;
+    state.profileGuide.active = true;
+    syncViewChrome();
+    buildHandles();
+  } else {
+    placeHandles();
+  }
   render();
 });
 const clonePts = (P) => Object.fromEntries(Object.entries(P).map(([k, p]) => [k, { x: p.x, y: p.y }]));
+
+function saveSession() {
+  if (!state.image || !state.P) return;
+  state.sessions[state.view] = {
+    image: state.image, W: state.W, H: state.H, landmarks: state.landmarks,
+    P: clonePts(state.P), P0: state.P0 ? clonePts(state.P0) : null,
+    result: state.result, scores: state.scores,
+    active: state.active, overlay: state.overlay, handles: state.handles, blend: state.blend,
+    hairAuto: state.hairAuto, hairManual: state.hairManual, pose: state.pose,
+    objectURL: state.objectURL, foreheadCut: state.foreheadCut, exifFocal35: state.exifFocal35,
+    multi: state.multi, touched: new Set(state.touched),
+    profileFacing: state.profileFacing,
+    profileGuide: { active: state.profileGuide.active, step: state.profileGuide.step, placed: new Set(state.profileGuide.placed) },
+  };
+}
+
+function restoreSession(view, s) {
+  state.view = view;
+  Object.assign(state, {
+    image: s.image, W: s.W, H: s.H, landmarks: s.landmarks,
+    P: clonePts(s.P), P0: s.P0 ? clonePts(s.P0) : null,
+    result: s.result, scores: s.scores, active: s.active, overlay: s.overlay, handles: s.handles,
+    blend: s.blend, hairAuto: s.hairAuto, hairManual: s.hairManual, pose: s.pose,
+    objectURL: s.objectURL, foreheadCut: s.foreheadCut, exifFocal35: s.exifFocal35,
+    multi: s.multi, touched: new Set(s.touched), profileFacing: s.profileFacing,
+    profileGuide: { active: s.profileGuide.active, step: s.profileGuide.step, placed: new Set(s.profileGuide.placed) },
+  });
+  $("#home").hidden = true;
+  $("#analysis").hidden = false;
+  $("#loading").hidden = true;
+  $("#error").hidden = true;
+  $("#result").hidden = false;
+  $("#export-html").hidden = false;
+  document.querySelectorAll("#overlay-toggle button").forEach((b) => b.classList.toggle("on", b.dataset.v === state.overlay));
+  syncViewChrome();
+  setupStage();
+  render();
+}
+
+function advanceGuideStep() {
+  const n = PROFILE_POINTS.length;
+  let next = -1;
+  for (let i = 1; i <= n; i++) {
+    const idx = (state.profileGuide.step + i) % n;
+    if (!state.profileGuide.placed.has(PROFILE_POINTS[idx].key)) { next = idx; break; }
+  }
+  if (next === -1) {
+    state.profileGuide.active = false;
+    syncViewChrome();
+    buildHandles();
+    draw();
+  } else {
+    state.profileGuide.step = next;
+    updateGuideUI();
+    buildHandles();
+  }
+}
+
+function updateGuideUI() {
+  if (state.view !== "profile" || !state.profileGuide.active) return;
+  const idx = state.profileGuide.step;
+  const pt = PROFILE_POINTS[idx];
+  $("#pg-step").textContent = `Точка ${idx + 1} из ${PROFILE_POINTS.length} · отмечено ${state.profileGuide.placed.size}`;
+  $("#pg-title").textContent = pt.ru;
+  $("#pg-hint").textContent = `${pt.hint}. Кликни по фото или подвинь жёлтую точку.`;
+  $("#pg-prev").style.visibility = idx === 0 ? "hidden" : "visible";
+  const pct = Math.max(5, Math.round((Math.max(state.profileGuide.placed.size, idx + 1) / PROFILE_POINTS.length) * 100));
+  $("#pg-bar").style.width = `${pct}%`;
+  $("#facing-toggle").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === state.profileFacing));
+}
+
+function syncViewChrome() {
+  const isP = state.view === "profile";
+  $("#an-title").textContent = isP ? "Гармония профиля" : "Гармония анфас";
+  document.querySelectorAll("#an-view-toggle button").forEach((b) => b.classList.toggle("on", b.dataset.v === state.view));
+  $("#norm-toggle").hidden = isP;
+  $("#profile-norm-badge").hidden = !isP;
+  $("#gender-toggle").hidden = !isP;
+  $("#gender-toggle").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.v === state.gender));
+  const meshBtn = $("#overlay-toggle button[data-v='mesh']");
+  if (meshBtn) meshBtn.textContent = isP ? "Силуэт" : "Сетка";
+  $("#profile-guide").hidden = !(isP && state.profileGuide.active);
+  $("#guide-reopen").hidden = !(isP && !state.profileGuide.active);
+  $("#stage").classList.toggle("placing", isP && state.profileGuide.active);
+  $("#stage").classList.toggle("hide-handles", !state.handles);
+  $("#handles-toggle").textContent = state.handles ? "Скрыть точки" : "Показать точки";
+  $("#stage-hint").textContent = isP
+    ? (state.profileGuide.active
+      ? "Пошаговая разметка: кликни по фото для текущей точки (можно приблизить кнопкой + или двойным кликом) либо перетащи любые жёлтые точки с лупой."
+      : "Жёлтые точки — все точки выбранного замера профиля. Наведи для названия; перетащи, чтобы уточнить (появится лупа) — баллы пересчитаются сразу.")
+    : "Жёлтые точки — все точки выбранного замера. Наведи, чтобы увидеть название; перетащи, если стоит неточно (появится лупа) — баллы пересчитаются сразу. Стрелки ‹ › или ← → на клавиатуре листают метрики. Приблизить: кнопка +, двойной клик, щипок пальцами или Ctrl + колесо; приближенное фото двигается перетаскиванием.";
+  if (isP && state.profileGuide.active) updateGuideUI();
+}
 
 // ---------- MediaPipe ----------
 async function getVision() {
@@ -247,6 +444,7 @@ function loadImage(src) {
 }
 
 async function analyze(src, exifFocal35 = null) {
+  state.view = "frontal";
   $("#home").hidden = true;
   $("#analysis").hidden = false;
   $("#result").hidden = true;
@@ -255,6 +453,8 @@ async function analyze(src, exifFocal35 = null) {
   $("#loading").hidden = false;
   state.exifFocal35 = exifFocal35;
   state.touched.clear();
+  state.profileGuide = { active: false, step: 0, placed: new Set() };
+  syncViewChrome();
   window.scrollTo({ top: 0 });
   try {
     if (!state.sheet) state.sheet = await loadSheet();
@@ -285,15 +485,65 @@ async function analyze(src, exifFocal35 = null) {
     state.P0 = clonePts(state.P);
     state.foreheadCut = foreheadCropped(state.landmarks, state.H, hair);
     state.active = "ESR";
+    state.overlay = "lines";
+    document.querySelectorAll("#overlay-toggle button").forEach((b) => b.classList.toggle("on", b.dataset.v === "lines"));
 
     $("#loading").hidden = true;
     $("#result").hidden = false;
     $("#export-html").hidden = false;
+    syncViewChrome();
     setupStage();
     render();
+    saveSession();
   } catch (err) {
     console.error(err);
     showError(err.message || "Что-то пошло не так при анализе.");
+  }
+}
+
+async function analyzeProfile(src, exifFocal35 = null) {
+  state.view = "profile";
+  $("#home").hidden = true;
+  $("#analysis").hidden = false;
+  $("#result").hidden = true;
+  $("#export-html").hidden = true;
+  $("#error").hidden = true;
+  $("#loading").hidden = false;
+  setLoading("Готовлю разметку профиля…");
+  state.exifFocal35 = exifFocal35;
+  state.touched.clear();
+  state.landmarks = null;
+  state.blend = null;
+  state.pose = null;
+  state.multi = false;
+  state.profileGuide = { active: true, step: 0, placed: new Set() };
+  syncViewChrome();
+  window.scrollTo({ top: 0 });
+  try {
+    if (!state.profileSheet) state.profileSheet = await loadProfileSheet();
+    const img = await loadImage(src);
+    const k = Math.min(1, MAX_SIDE / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement("canvas");
+    c.width = Math.round(img.naturalWidth * k); c.height = Math.round(img.naturalHeight * k);
+    c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+    state.image = c; state.W = c.width; state.H = c.height;
+
+    state.P = defaultProfilePoints(state.W, state.H, state.profileFacing);
+    state.P0 = clonePts(state.P);
+    state.active = "GONIAL";
+    state.overlay = "lines";
+    document.querySelectorAll("#overlay-toggle button").forEach((b) => b.classList.toggle("on", b.dataset.v === "lines"));
+
+    $("#loading").hidden = true;
+    $("#result").hidden = false;
+    $("#export-html").hidden = false;
+    syncViewChrome();
+    setupStage();
+    render();
+    saveSession();
+  } catch (err) {
+    console.error(err);
+    showError(err.message || "Не удалось открыть фото профиля.");
   }
 }
 
@@ -390,33 +640,56 @@ const ptrs = new Map();
 let gesture = null;
 stageEl.addEventListener("pointerdown", (e) => {
   if (e.target.closest(".handle, .zoom-ctl")) return;
-  ptrs.set(e.pointerId, stagePt(e));
-  if (ptrs.size === 1 && zoom.z === 1 && e.pointerType !== "touch") return; // nothing to pan
+  const p = stagePt(e);
+  ptrs.set(e.pointerId, p);
+  const placing = state.view === "profile" && state.profileGuide.active;
+  if (ptrs.size === 1 && zoom.z === 1 && e.pointerType !== "touch" && !placing) return;
   try { stageEl.setPointerCapture(e.pointerId); } catch {}
   const [a, b] = [...ptrs.values()];
-  gesture = b ? { pinch: true, d: Math.hypot(a.x - b.x, a.y - b.y), m: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } }
-              : { pinch: false, last: a };
+  gesture = b
+    ? { pinch: true, moved: true, d: Math.hypot(a.x - b.x, a.y - b.y), m: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } }
+    : { pinch: false, last: a, down: p, moved: false };
 });
 stageEl.addEventListener("pointermove", (e) => {
   if (!ptrs.has(e.pointerId) || !gesture) return;
-  ptrs.set(e.pointerId, stagePt(e));
+  const p = stagePt(e);
+  ptrs.set(e.pointerId, p);
   const [a, b] = [...ptrs.values()];
   if (gesture.pinch && b) {
+    gesture.moved = true;
     const d = Math.hypot(a.x - b.x, a.y - b.y), m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
     zoom.tx += m.x - gesture.m.x; zoom.ty += m.y - gesture.m.y;
     zoomAt(d / gesture.d, m.x, m.y);
     gesture.d = d; gesture.m = m;
-  } else if (!gesture.pinch && zoom.z > 1) {
-    stageEl.classList.add("panning");
-    setZoom(zoom.z, zoom.tx + a.x - gesture.last.x, zoom.ty + a.y - gesture.last.y);
-    gesture.last = a;
+  } else if (!gesture.pinch) {
+    if (gesture.down && Math.hypot(a.x - gesture.down.x, a.y - gesture.down.y) > 5) gesture.moved = true;
+    if (zoom.z > 1) {
+      stageEl.classList.add("panning");
+      setZoom(zoom.z, zoom.tx + a.x - gesture.last.x, zoom.ty + a.y - gesture.last.y);
+      gesture.last = a;
+    }
   }
 });
 const endPtr = (e) => {
+  const wasTap = gesture && !gesture.pinch && !gesture.moved && ptrs.size === 1 && e.type === "pointerup";
   ptrs.delete(e.pointerId);
   stageEl.classList.remove("panning");
   const [a] = [...ptrs.values()];
-  gesture = a ? { pinch: false, last: a } : null;
+  gesture = a ? { pinch: false, last: a, moved: true } : null;
+  if (wasTap && state.view === "profile" && state.profileGuide.active) {
+    const r = canvas.getBoundingClientRect();
+    if (e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom) {
+      const x = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * state.W;
+      const y = Math.max(0, Math.min(1, (e.clientY - r.top) / r.height)) * state.H;
+      const pt = PROFILE_POINTS[state.profileGuide.step];
+      state.P[pt.key] = { x, y };
+      state.profileGuide.placed.add(pt.key);
+      state.touched.add(pt.key);
+      advanceGuideStep();
+      placeHandles();
+      render();
+    }
+  }
 };
 ["pointerup", "pointercancel"].forEach((t) => stageEl.addEventListener(t, endPtr));
 
@@ -434,10 +707,28 @@ function fitStage() {
   if (zoom.z > 1) setZoom(zoom.z, zoom.tx, zoom.ty); // re-clamp to the new size
 }
 
-// Handles only for the points the active metric uses (both eyes, cheekbones, jaw… whatever it is).
+// Handles only for the points the active metric uses (or all 20 landmarks during profile guide).
 function buildHandles() {
   const stage = zoomLayer;
   stage.querySelectorAll(".handle").forEach((h) => h.remove());
+  if (state.view === "profile") {
+    if (state.overlay !== "lines" && state.overlay !== "mesh") return;
+    const guideOn = state.profileGuide.active;
+    const m = PROFILE_METRICS.find((x) => x.code === state.active);
+    const keys = guideOn ? PROFILE_POINTS.map((p) => p.key) : (m && !m.na ? profileEditableKeys(m) : []);
+    const activeGuideKey = guideOn ? PROFILE_POINTS[state.profileGuide.step]?.key : null;
+    for (const key of keys) {
+      const h = document.createElement("div");
+      h.className = "handle" + (key === activeGuideKey ? " guide-active" : "");
+      h.dataset.key = key;
+      h.dataset.label = PROFILE_POINT_RU[key] || key;
+      h.setAttribute("aria-label", `${PROFILE_POINT_RU[key] || key} — можно перетащить`);
+      stage.appendChild(h);
+      dragify(h, key);
+    }
+    placeHandles();
+    return;
+  }
   const m = METRICS.find((x) => x.code === state.active);
   if (!m || m.na || state.overlay !== "lines") return;
   for (const key of editableKeys(m, state.P)) {
@@ -505,6 +796,7 @@ function dragify(h, key) {
       const y = Math.max(0, Math.min(1, (ev.clientY - r.top) / r.height)) * state.H;
       state.P[key] = { x, y };
       state.touched.add(key);
+      if (state.view === "profile") state.profileGuide.placed.add(key);
       if (key === "trichion" && !state.hairManual) { state.hairManual = true; h.dataset.label = handleLabel(key); }
       placeHandles();
       if (!raf) raf = requestAnimationFrame(() => { raf = 0; render(); showLoupe(state.P[key]); });
@@ -545,6 +837,72 @@ function line(p, q, color, dash) {
 
 const isSideKey = (k) => /[AB]$/.test(k) && k in POINT_RU;
 
+function drawAngleArc(v, a, b, color, text) {
+  const k = K;
+  dot(v, color); dot(a, color); dot(b, color);
+  const a1 = Math.atan2(a.y - v.y, a.x - v.x), a2 = Math.atan2(b.y - v.y, b.x - v.x);
+  let start = a1, end = a2;
+  if (((end - start + 2 * Math.PI) % (2 * Math.PI)) > Math.PI) [start, end] = [end, start];
+  const r = 26 * k;
+  ctx.strokeStyle = color; ctx.lineWidth = 1.4 * k; ctx.beginPath(); ctx.arc(v.x, v.y, r, start, end); ctx.stroke();
+  const midA = start + (((end - start + 2 * Math.PI) % (2 * Math.PI)) / 2);
+  pill(text, v.x + Math.cos(midA) * (r + 22 * k), v.y + Math.sin(midA) * (r + 22 * k), color);
+}
+
+function drawProfile() {
+  const k = K, { W, H } = state;
+  if (state.overlay === "mesh") {
+    ctx.fillStyle = "rgba(10,10,14,.14)"; ctx.fillRect(0, 0, W, H);
+    line(state.P.porion, state.P.orbitale, "rgba(125,211,252,.7)", true);
+    line(state.P.porion, state.P.gonion, "rgba(255,255,255,.5)", true);
+    line(state.P.gonion, state.P.menton, "rgba(255,255,255,.5)", true);
+    for (let i = 1; i < PROFILE_CONTOUR.length; i++) {
+      line(state.P[PROFILE_CONTOUR[i - 1]], state.P[PROFILE_CONTOUR[i]], "rgba(255,255,255,.82)", false);
+    }
+    for (const pt of PROFILE_POINTS) dot(state.P[pt.key], "#facc15");
+    return;
+  }
+
+  const m = PROFILE_METRICS.find((x) => x.code === state.active);
+  if (!m || m.na) return;
+  const { Q, unrot, dir } = state.result;
+  const vals = state.result.partVals[m.code];
+  ctx.fillStyle = "rgba(10,10,14,.18)"; ctx.fillRect(0, 0, W, H);
+  // Subtle Frankfort Horizontal reference line for profile alignment clarity.
+  line(unrot(Q.porion), unrot(Q.orbitale), "rgba(255,255,255,.32)", true);
+
+  m.parts.forEach((part, pi) => {
+    const color = COLORS[part.label] || "#fff";
+    const g = profilePartGeometry(part, Q, unrot, dir);
+    if (!g) return;
+    if (g.type === "line") {
+      line(g.p, g.q, color);
+      dot(g.p, color); dot(g.q, color);
+      if (g.leaderFrom && g.leaderTo) { line(g.leaderFrom, g.leaderTo, color + "88", true); dot(g.leaderFrom, color); }
+      pill(part.label, (g.p.x + g.q.x) / 2 + (pi % 2 === 0 ? -14 : 14) * k, (g.p.y + g.q.y) / 2, color);
+    } else if (g.type === "proj") {
+      if (g.refFrom && g.refTo) line(g.refFrom, g.refTo, color + "77", true);
+      line(g.p, g.q, color);
+      dot(g.p, color); dot(g.q, color);
+      pill(part.label, (g.p.x + g.q.x) / 2 + (pi % 2 === 0 ? -12 : 12) * k, (g.p.y + g.q.y) / 2, color);
+    } else if (g.type === "dashed") {
+      line(g.p, g.q, "rgba(255,255,255,.55)", true);
+    } else if (g.type === "angle") {
+      line(g.v, g.a, g.dashedA ? "rgba(255,255,255,.65)" : color, !!g.dashedA);
+      line(g.v, g.b, color);
+      drawAngleArc(g.v, g.a, g.b, color, `${part.label} ${Number(vals[pi]).toFixed(1)}°`);
+    } else if (g.type === "lip_line") {
+      line(g.p, g.q, color);
+      dot(g.p, color); dot(g.q, color);
+      for (const d of g.drops) {
+        line(d.lip, d.foot, "#fcd34d");
+        dot(d.lip, "#fcd34d"); dot(d.foot, "#fcd34d");
+      }
+      pill(part.label, (g.p.x + g.q.x) / 2 - dir * 18 * k, (g.p.y + g.q.y) / 2, color);
+    }
+  });
+}
+
 function draw() {
   const { W, H } = state;
   ctx.clearRect(0, 0, W, H);
@@ -553,6 +911,8 @@ function draw() {
   K = W / Math.max(1, canvas.clientWidth * zoom.z); // thinner lines when zoomed in
   const k = K;
   ctx.lineCap = "round";
+
+  if (state.view === "profile") return drawProfile();
 
   if (state.overlay === "mesh") {
     ctx.fillStyle = "rgba(255,255,255,.7)";
@@ -637,9 +997,16 @@ window.addEventListener("resize", () => { if (state.result) { fitStage(); draw()
 
 // ---------- report ----------
 function render() {
-  if (!state.P || !state.sheet) return;
-  state.result = computeAll(state.P);
-  state.scores = scoreAll(state.result.values, state.sheet, state.mode, state.norm);
+  if (!state.P) return;
+  if (state.view === "profile") {
+    if (!state.profileSheet) return;
+    state.result = computeProfileAll(state.P);
+    state.scores = scoreProfileAll(state.result.values, state.profileSheet, state.mode, state.gender);
+  } else {
+    if (!state.sheet) return;
+    state.result = computeAll(state.P);
+    state.scores = scoreAll(state.result.values, state.sheet, state.mode, state.norm);
+  }
   draw();
   renderScore();
   renderList();
@@ -649,6 +1016,18 @@ function render() {
 
 // Metric switcher under the photo: name, value, tier, prev/next.
 function renderBar() {
+  if (state.view === "profile") {
+    const m = PROFILE_METRICS.find((x) => x.code === state.active);
+    const r = state.profileSheet.metrics.find((x) => x.code === state.active);
+    const s = state.scores.perMetric[state.active];
+    if (!m || !r || !s) return;
+    $("#mbar-name").textContent = r.ru;
+    $("#mbar-val").textContent = `${fmtProfileVal(s, r)} · идеал ${fmtProfileIdeal(r, state.gender)}`;
+    const t = $("#mbar-tier");
+    t.className = `tier t${s.tier}`;
+    t.textContent = state.mode === "smooth" ? `${s.score100.toFixed(0)}%` : `Tier ${s.tier}`;
+    return;
+  }
   const m = METRICS.find((x) => x.code === state.active);
   const r = state.sheet.ratios.find((x) => x.code === state.active);
   const s = state.scores.perMetric[state.active];
@@ -661,7 +1040,10 @@ function renderBar() {
   t.textContent = state.mode === "smooth" ? `${s.score.toFixed(0)}` : `Tier ${s.tier}`;
 }
 
-const measurableCodes = () => state.sheet.ratios.map((r) => r.code).filter((c) => state.scores.perMetric[c]);
+const measurableCodes = () => {
+  const items = state.view === "profile" ? state.profileSheet.metrics : state.sheet.ratios;
+  return items.map((r) => r.code).filter((c) => state.scores.perMetric[c]);
+};
 
 function setActive(code, scroll = true) {
   state.active = code;
@@ -711,15 +1093,47 @@ document.addEventListener("keydown", (e) => {
 
 function renderScore() {
   const { total, groupScores } = state.scores;
+  const { names, subs } = groupsForView();
   $("#total").textContent = total.toFixed(1);
   $("#ring-arc").style.strokeDashoffset = String(326.7 * (1 - total / 100));
-  $("#sub-scores").innerHTML = Object.keys(GROUP_RU).map((g) => {
+  $("#sub-scores").innerHTML = Object.keys(names).map((g) => {
     const s = groupScores[g]; if (!s) return "";
-    return `<div class="sub-score"><div class="row"><span>${GROUP_RU[g]} <span style="color:var(--soft)">· ${GROUP_SUB[g]}</span></span><span>${s.avg.toFixed(0)} / 100</span></div><div class="bar"><i style="width:${s.avg}%"></i></div></div>`;
+    return `<div class="sub-score"><div class="row"><span>${names[g]} <span style="color:var(--soft)">· ${subs[g]}</span></span><span>${s.avg.toFixed(0)} / 100</span></div><div class="bar"><i style="width:${s.avg}%"></i></div></div>`;
   }).join("");
 }
 
+function profilePartText(p, v) {
+  if (typeof v === "object") {
+    const bits = [];
+    if (v.ulPct != null) bits.push(`В. губа ${v.ulPct >= 0 ? "+" : ""}${v.ulPct.toFixed(1)}%`);
+    if (v.llPct != null) bits.push(`Н. губа ${v.llPct >= 0 ? "+" : ""}${v.llPct.toFixed(1)}%`);
+    return bits.join(" · ") || v.label || "—";
+  }
+  return ["angle", "fh_angle", "vert_angle", "oriented_angle", "dorsum_col_angle"].includes(p.kind)
+    ? `${v.toFixed(1)}°`
+    : `${v.toFixed(0)} px`;
+}
+
+function profileLegend(m, r, s) {
+  const vals = state.result.partVals[m.code] || [];
+  const rows = m.parts.map((p, i) => {
+    const v = vals[i];
+    return `<div class="lg-row"><span class="sw" style="background:${COLORS[p.label] || "#fff"}"></span><b>${p.label}</b> ${p.ru}<span class="lg-v">${profilePartText(p, v)}</span></div>`;
+  }).join("");
+  const ideal = fmtProfileIdeal(r, state.gender);
+  const fNote = r.faceiq_male_ideal && state.gender === "male"
+    ? `<div class="lg-note">Ориентир FaceIQ Labs (муж.): ${r.faceiq_male_ideal}</div>` : "";
+  const aNote = r.asian_note
+    ? `<div class="lg-asian">Азиатский ориентир (справочно): ${r.asian_note}</div>` : "";
+  const relNote = r.computable_2d === "relative_only"
+    ? `<div class="lg-note">На обычном 2D-фото без калибровки мм оценивается знак и пропорция к высоте лица (назион–ментон).</div>` : "";
+  return `<div class="legend">${rows}
+    <div class="lg-formula">${m.formulaText} = <b>${fmtProfileVal(s, r)}</b> · идеал ${ideal} · тир ${s.tier} из ${s.maxTier} · ${s.points.toFixed(1)} / ${s.maxPoints} очк.</div>
+    ${fNote}${aNote}${relNote}<div class="lg-note">Жёлтые точки на фото — ключевые точки этого замера. Перетащи с лупой для точной подгонки.</div></div>`;
+}
+
 function legend(m, r, s) {
+  if (state.view === "profile") return profileLegend(m, r, s);
   const vals = state.result.partVals[m.code] || [];
   const rows = m.parts.map((p, i) => {
     const v = vals[i];
@@ -748,7 +1162,43 @@ function legend(m, r, s) {
     ${tiltNote}${hairNote}${manualNote}${selfieNote}${zygoNote}${browSetNote}${neckNote}${mcaNote}<div class="lg-note">Жёлтые точки на фото — все точки этого замера. Перетащи, если какая-то стоит неточно.</div></div>`;
 }
 
+function renderProfileList() {
+  const sheet = state.profileSheet;
+  const per = state.scores.perMetric;
+  let measured = 0;
+  const html = Object.keys(P_GROUP_RU).map((g) => {
+    const rows = sheet.metrics.filter((r) => r.group === g).map((r) => {
+      const m = PROFILE_METRICS.find((x) => x.code === r.code);
+      const s = per[r.code];
+      const ideal = fmtProfileIdeal(r, state.gender);
+      if (!s) {
+        return `<div class="metric na"><div><div class="m-title">${r.ru}</div><div class="m-code">${r.name}</div></div>
+          <div class="m-val"><small>${m?.na || "нет данных"}</small></div><span class="tier na">—</span></div>`;
+      }
+      measured++;
+      const act = state.active === r.code ? " active" : "";
+      const scoreTxt = state.mode === "smooth" ? `${s.score100.toFixed(0)}%` : `Tier ${s.tier}`;
+      const pos = profileRangePercent(s, r, state.gender);
+      const barCls = profileBarClass(r);
+      const valTxt = fmtProfileVal(s, r);
+      return `<div class="metric${act}" data-code="${r.code}">
+        <div><div class="m-title">${r.ru}</div><div class="m-code">${r.name}${r.gender_dependent ? ` · ${state.gender === "female" ? "жен." : "муж."}` : ""}</div></div>
+        <div class="range-wrap" title="Значение ${valTxt} · идеал ${ideal}"><div class="${barCls}"><i class="range-thumb" style="left:${pos.toFixed(1)}%"></i></div></div>
+        <div class="m-val"><b>${valTxt}</b><small>идеал ${ideal}</small></div>
+        <span class="tier t${s.tier}">${scoreTxt}</span>
+        <div class="m-detail">${act ? legend(m, r, s) : ""}</div>
+      </div>`;
+    }).join("");
+    const gs = state.scores.groupScores[g];
+    return `<div class="metric-group-title"><h3>${P_GROUP_RU[g]}</h3><span>${P_GROUP_SUB[g]}${gs ? ` · ${gs.avg.toFixed(0)}/100` : ""}</span></div>${rows}`;
+  }).join("");
+  $("#metric-list").innerHTML = html;
+  const gLabel = state.gender === "female" ? "жен." : "муж.";
+  $("#measured-count").textContent = `Европа (${gLabel}, только европейские тиры) · посчитано ${measured} из ${sheet.metrics.length} · сумма ${state.scores.earnedSum.toFixed(1)} / ${state.scores.maxSum.toFixed(0)}`;
+}
+
 function renderList() {
+  if (state.view === "profile") return renderProfileList();
   const { sheet } = state;
   const per = state.scores.perMetric;
   let measured = 0;
@@ -790,6 +1240,22 @@ $("#metric-list").addEventListener("click", (e) => {
 });
 
 function renderWarnings() {
+  if (state.view === "profile") {
+    const r = state.result, w = [];
+    if (Math.abs(r.rollDeg) > 12) {
+      w.push(`Горизонталь Франкфурта наклонена на ${Math.abs(r.rollDeg).toFixed(0)}° — углы выровнены автоматически по порион–орбитале, проверь обе эти точки.`);
+    }
+    if (state.exifFocal35 && state.exifFocal35 < 35) {
+      w.push(`Широкоугольная камера (${state.exifFocal35} мм экв.) — при съёмке вблизи проекция носа кажется больше, а челюсть и ухо уходят назад.`);
+    }
+    const info = (t) => `<div class="ok" style="background:#f4f4f5;color:#52525b">${t}</div>`;
+    const guideNote = state.profileGuide.placed.size < PROFILE_POINTS.length
+      ? `<div>Размечено ${state.profileGuide.placed.size} из ${PROFILE_POINTS.length} точек вручную — нетронутые точки стоят на базовом шаблоне.</div>`
+      : `<div class="ok">Все 20 точек профиля размечены.</div>`;
+    const normNote = info("Профиль оценивается по европейским тирам Rizza (муж. / жен.). Готовых азиатских 7-тировых таблиц профиля не существует — сдвиги для Азии указаны справочно в карточке каждой метрики.");
+    $("#warnings").innerHTML = w.map((t) => `<div>${t}</div>`).join("") + guideNote + normNote;
+    return;
+  }
   const r = state.result, w = [], pose = state.pose;
   if (state.multi) w.push("На фото несколько лиц — взял самое крупное.");
   if (Math.abs(r.rollDeg) > 6) {
@@ -829,8 +1295,12 @@ const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "
 
 function exportReportHtml() {
   if (!state.scores || !state.result || !state.image) return;
-  const { sheet, scores, result } = state;
-  const normLabel = state.norm === "european" ? "Европа (looksmax.org 2441681, муж.)" : "Восточная Азия (муж.)";
+  const isP = state.view === "profile";
+  const { scores, result } = state;
+  const { names: gNames, subs: gSubs } = groupsForView();
+  const normLabel = isP
+    ? `Только европейские нормы (Rizza, ${state.gender === "female" ? "жен." : "муж."})`
+    : (state.norm === "european" ? "Европа (looksmax.org 2441681, муж.)" : "Восточная Азия (муж.)");
   const modeLabel = state.mode === "smooth" ? "Плавный балл" : "По тирам таблицы";
   const now = new Date();
   const dateStr = now.toISOString().slice(0, 10);
@@ -841,14 +1311,39 @@ function exportReportHtml() {
     const ok = d.classList.contains("ok");
     return `<div class="w${ok ? " ok" : ""}">${esc(d.textContent)}</div>`;
   }).join("");
-  const groupsHtml = Object.keys(GROUP_RU).map((g) => {
+  const groupsHtml = Object.keys(gNames).map((g) => {
     const s = scores.groupScores[g];
     if (!s) return "";
-    return `<div class="sub"><div class="sub-top"><span>${esc(GROUP_RU[g])} · <small>${esc(GROUP_SUB[g])}</small></span><b>${s.avg.toFixed(0)} / 100</b></div><div class="bar"><i style="width:${s.avg.toFixed(1)}%"></i></div></div>`;
+    return `<div class="sub"><div class="sub-top"><span>${esc(gNames[g])} · <small>${esc(gSubs[g])}</small></span><b>${s.avg.toFixed(0)} / 100</b></div><div class="bar"><i style="width:${s.avg.toFixed(1)}%"></i></div></div>`;
   }).join("");
-  const listHtml = Object.keys(GROUP_RU).map((g) => {
+  const listHtml = Object.keys(gNames).map((g) => {
     const gs = scores.groupScores[g];
-    const rows = sheet.ratios.filter((r) => r.group === g).map((r) => {
+    if (isP) {
+      const rows = state.profileSheet.metrics.filter((r) => r.group === g).map((r) => {
+        const m = PROFILE_METRICS.find((x) => x.code === r.code);
+        const s = scores.perMetric[r.code];
+        const ideal = fmtProfileIdeal(r, state.gender);
+        if (!s) {
+          return `<div class="row na"><div><b>${esc(r.ru)}</b><div class="code">${esc(r.name)}</div></div><div class="val"><small>${esc(m?.na || "нет данных")}</small></div><span class="tier na">—</span></div>`;
+        }
+        const pos = profileRangePercent(s, r, state.gender).toFixed(1);
+        const barCls = r.tier_mode === "two_sided" ? "rbar" : "rbar onesided";
+        const badge = state.mode === "smooth" ? `${s.score100.toFixed(0)}%` : `Tier ${s.tier}`;
+        const pVals = (result.partVals[r.code] || []).map((v, idx) => {
+          const pt = m.parts[idx];
+          return `${esc(pt.label)} ${esc(pt.ru)}: ${esc(profilePartText(pt, v))}`;
+        }).join(" · ");
+        const aNote = r.asian_note ? `<div class="parts" style="color:#0369a1">Азиатский ориентир: ${esc(r.asian_note)}</div>` : "";
+        return `<div class="row">
+          <div><b>${esc(r.ru)}</b><div class="code">${esc(r.name)} · ${esc(m.formulaText)}</div><div class="parts">${pVals}</div>${aNote}</div>
+          <div class="rwrap"><div class="${barCls}"><i style="left:${pos}%"></i></div></div>
+          <div class="val"><b>${esc(fmtProfileVal(s, r))}</b><small>идеал ${esc(ideal)}</small></div>
+          <span class="tier t${s.tier}">${esc(badge)}</span>
+        </div>`;
+      }).join("");
+      return `<div class="ghead"><h3>${esc(gNames[g])}</h3><span>${esc(gSubs[g])}${gs ? ` · ${gs.avg.toFixed(0)}/100` : ""}</span></div>${rows}`;
+    }
+    const rows = state.sheet.ratios.filter((r) => r.group === g).map((r) => {
       const m = METRICS.find((x) => x.code === r.code);
       const s = scores.perMetric[r.code];
       const ideal = fmtRange(tiersFor(r, state.norm)[1], r.unit);
@@ -869,8 +1364,13 @@ function exportReportHtml() {
         <span class="tier t${s.tier}">${esc(badge)}</span>
       </div>`;
     }).join("");
-    return `<div class="ghead"><h3>${esc(GROUP_RU[g])}</h3><span>${esc(GROUP_SUB[g])}${gs ? ` · ${gs.avg.toFixed(0)}/100` : ""}</span></div>${rows}`;
+    return `<div class="ghead"><h3>${esc(gNames[g])}</h3><span>${esc(gSubs[g])}${gs ? ` · ${gs.avg.toFixed(0)}/100` : ""}</span></div>${rows}`;
   }).join("");
+
+  const viewBadge = isP
+    ? `27 метрик профиля (${scores.earnedSum.toFixed(1)} / ${scores.maxSum.toFixed(0)})`
+    : "Все 41 соотношение анфас";
+  const fileSuffix = isP ? `profile-${state.gender}` : state.norm;
 
   const html = `<!DOCTYPE html>
 <html lang="ru">
@@ -911,7 +1411,7 @@ function exportReportHtml() {
   <div class="wrap">
     <div class="card head">
       <div><h1>Ayna — отчёт гармонии лица</h1><div class="meta">${esc(stamp)} · Норма: ${esc(normLabel)} · Режим: ${esc(modeLabel)}</div></div>
-      <div class="meta">Все 41 соотношение анфас</div>
+      <div class="meta">${esc(viewBadge)}</div>
     </div>
     <div class="card top">
       <img class="photo" src="${photoUrl}" alt="Фото анализа">
@@ -934,7 +1434,7 @@ function exportReportHtml() {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
-  a.download = `ayna-report-${state.norm}-${dateStr}.html`;
+  a.download = `ayna-report-${fileSuffix}-${dateStr}.html`;
   document.body.appendChild(a);
   a.click();
   a.remove();

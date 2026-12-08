@@ -126,6 +126,13 @@ section { padding: 110px 0; }
   box-shadow: var(--shadow);
   padding: 14px;
 }
+.upload-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 2px 4px 12px; flex-wrap: wrap; }
+.norm-pill {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 12px; border-radius: 999px; font-size: 12.5px; font-weight: 500;
+  background: #f4f4f5; color: var(--ink-2); border: 1px solid var(--line-soft);
+  white-space: nowrap;
+}
 .drop {
   border: 1.5px dashed #d4d4d8;
   border-radius: 20px;
@@ -227,7 +234,15 @@ footer .container { display: flex; justify-content: space-between; gap: 20px; fl
 .zoom-layer { position: relative; transform-origin: 0 0; will-change: transform; }
 .stage { touch-action: pan-y; }
 .stage.zoomed { touch-action: none; cursor: grab; }
+.stage.placing { cursor: crosshair; }
 .stage.panning { cursor: grabbing; }
+.stage .handle.guide-active::before { transform: scale(1.7); box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--ink); }
+.profile-guide { display: grid; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--line-soft); }
+.pg-top { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pg-body { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.pg-title { font-size: 16px; font-weight: 600; color: var(--ink); }
+.pg-sub { font-size: 13px; color: var(--muted); }
+.pg-actions { display: flex; align-items: center; gap: 12px; }
 .zoom-layer .handle { transform: scale(var(--iz, 1)); }
 .zoom-ctl { position: absolute; right: 8px; top: 8px; z-index: 6; display: grid; gap: 4px; }
 .zoom-ctl button {
@@ -347,6 +362,7 @@ footer .container { display: flex; justify-content: space-between; gap: 20px; fl
 .lg-formula { margin-top: 6px; padding-top: 8px; border-top: 1px solid #3f3f46; font-size: 13px; color: #d4d4d8; }
 .lg-formula b { color: #fff; }
 .lg-note { font-size: 12px; color: #fcd34d; }
+.lg-asian { font-size: 12px; color: #bae6fd; }
 
 .loading { display: grid; place-items: center; gap: 14px; padding: 80px 20px; text-align: center; color: var(--muted); }
 .spinner { width: 34px; height: 34px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--ink); animation: spin 0.9s linear infinite; }
