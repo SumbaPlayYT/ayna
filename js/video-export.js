@@ -1,12 +1,12 @@
-// Video export: plays every measurement on the face, one after another, with its value and tier,
-// and records it in the browser (MediaRecorder). No server, the photo never leaves the device.
+// Video export: every measurement appears on the face, one after another, with a plain line of text
+// "ABBR: score Tier N". Generated in the browser (WebCodecs, MediaRecorder as a fallback);
+// the photo never leaves the device.
 //
-// The caller supplies `steps`: an async iterator of frames. Each frame is
-//   { image: CanvasImageSource (the photo with the metric's lines), section, name, value, tier, tierBg, tierFg, index, count }
+// The caller supplies `frames`: an async iterator of
+//   { image: CanvasImageSource (the photo with the metric's lines), name, score, tier, index, count }
 // plus optional `intro` / `outro` cards.
 
 const OUT_W = 1080, OUT_H = 1920;
-const PHOTO_H = 1380;          // photo area at the top, caption card below
 const FPS = 30;
 
 export function pickVideoMime() {
@@ -44,86 +44,66 @@ function wrapLines(c, text, maxW, maxLines) {
   return out;
 }
 
-// Fit an image (cover) into the photo area, with a slow push-in.
-function drawPhoto(c, img, zoomK, alpha = 1) {
-  if (!img) return;
+// Blurred, slightly darkened full-frame copy of a photo, made once per image.
+const blurCache = new WeakMap();
+function blurredBackdrop(img) {
+  let b = blurCache.get(img);
+  if (b) return b;
   const iw = img.width, ih = img.height;
-  const s = Math.max(OUT_W / iw, PHOTO_H / ih) * zoomK;
-  const dw = iw * s, dh = ih * s;
-  c.save();
-  c.globalAlpha = alpha;
-  c.beginPath(); c.rect(0, 0, OUT_W, PHOTO_H); c.clip();
-  c.drawImage(img, (OUT_W - dw) / 2, (PHOTO_H - dh) / 2, dw, dh);
-  c.restore();
+  const s = Math.max(OUT_W / iw, OUT_H / ih) * 1.08;
+  b = document.createElement("canvas");
+  b.width = OUT_W; b.height = OUT_H;
+  const x = b.getContext("2d");
+  x.filter = "blur(40px) brightness(0.6)";
+  x.drawImage(img, (OUT_W - iw * s) / 2, (OUT_H - ih * s) / 2, iw * s, ih * s);
+  blurCache.set(img, b);
+  return b;
+}
+
+// Full frame for one photo: blurred copy of itself behind, the whole photo (never cropped) on top,
+// centred. Made once per metric; frames then only blend these, so a frame is cheap.
+function composeFrame(img) {
+  const iw = img.width, ih = img.height;
+  const s = Math.min(OUT_W / iw, OUT_H / ih);
+  const dw = Math.round(iw * s), dh = Math.round(ih * s);
+  const rect = { x: Math.round((OUT_W - dw) / 2), y: Math.round((OUT_H - dh) / 2), w: dw, h: dh };
+  const cv = document.createElement("canvas");
+  cv.width = OUT_W; cv.height = OUT_H;
+  const x = cv.getContext("2d");
+  x.drawImage(blurredBackdrop(img), 0, 0);
+  x.drawImage(img, rect.x, rect.y, rect.w, rect.h);
+  return { canvas: cv, rect };
 }
 
 const FONT = `"Inter", "Segoe UI", system-ui, -apple-system, sans-serif`;
 
-function drawCaption(c, f, appear) {
-  const y0 = PHOTO_H;
-  // background
-  const g = c.createLinearGradient(0, y0 - 160, 0, OUT_H);
-  g.addColorStop(0, "rgba(9,9,11,0)");
-  g.addColorStop(0.28, "rgba(9,9,11,.92)");
-  g.addColorStop(1, "#09090b");
-  c.fillStyle = g;
-  c.fillRect(0, y0 - 160, OUT_W, OUT_H - y0 + 160);
-
+// No panel, no badge: one neat line of plain text over the bottom of the photo itself.
+// "ABBR: score Tier N" in Times New Roman, with a soft shadow so it reads on any photo.
+function drawCaption(c, f, appear, rect) {
   const a = ease(appear);
-  const dy = (1 - a) * 40;
+  const line = [`${f.name}:`, f.score, f.tier].filter(Boolean).join(" ");
   c.save();
   c.globalAlpha = a;
-  c.translate(0, dy);
-
-  // section + counter
-  c.font = `600 34px ${FONT}`;
-  c.fillStyle = "rgba(255,255,255,.55)";
-  c.textBaseline = "alphabetic";
-  c.fillText(String(f.section || "").toUpperCase(), 64, y0 + 64);
-  if (f.count) {
-    const t = `${f.index} / ${f.count}`;
-    c.textAlign = "right";
-    c.fillText(t, OUT_W - 64, y0 + 64);
-    c.textAlign = "left";
-    // progress line
-    c.fillStyle = "rgba(255,255,255,.12)";
-    c.fillRect(64, y0 + 86, OUT_W - 128, 6);
-    c.fillStyle = "rgba(255,255,255,.85)";
-    c.fillRect(64, y0 + 86, (OUT_W - 128) * (f.index / f.count), 6);
-  }
-
-  // metric name
-  c.font = `700 58px ${FONT}`;
+  c.font = `400 58px "Times New Roman", Times, serif`;
   c.fillStyle = "#fff";
-  const nameLines = wrapLines(c, f.name, OUT_W - 128, 2);
-  nameLines.forEach((ln, i) => c.fillText(ln, 64, y0 + 170 + i * 68));
-  const yAfter = y0 + 170 + (nameLines.length - 1) * 68;
-
-  // value
-  c.font = `500 36px ${FONT}`;
-  c.fillStyle = "rgba(255,255,255,.75)";
-  const valLines = wrapLines(c, f.value, OUT_W - 128, 2);
-  valLines.forEach((ln, i) => c.fillText(ln, 64, yAfter + 62 + i * 46));
-
-  // tier: plain text in Times New Roman, appears slightly later
-  const tb = ease((appear - 0.35) / 0.65);
-  if (f.tier && tb > 0) {
-    c.save();
-    c.globalAlpha = a * tb;
-    c.font = `400 96px "Times New Roman", Times, serif`;
-    c.fillStyle = "#fff";
-    c.textAlign = "left";
-    c.textBaseline = "alphabetic";
-    c.fillText(f.tier, 64, OUT_H - 80);
-    c.restore();
-  }
+  c.textAlign = "center";
+  c.textBaseline = "alphabetic";
+  c.shadowColor = "rgba(0,0,0,.7)";
+  c.shadowBlur = 14;
+  c.shadowOffsetY = 2;
+  const lines = wrapLines(c, line, Math.min(OUT_W, rect.w) - 120, 3);
+  const lh = 68;
+  const bottom = rect.y + rect.h - 42 + (1 - a) * 14;
+  lines.forEach((ln, i) => c.fillText(ln, OUT_W / 2, bottom - (lines.length - 1 - i) * lh));
   c.restore();
 }
 
 function drawCard(c, card, appear) {
   c.fillStyle = "#09090b";
   c.fillRect(0, 0, OUT_W, OUT_H);
-  if (card.image) drawPhoto(c, card.image, 1.02, 0.35);
+  if (card.image) {
+    c.save(); c.globalAlpha = 0.35; c.drawImage(composeFrame(card.image).canvas, 0, 0); c.restore();
+  }
   const g = c.createLinearGradient(0, 0, 0, OUT_H);
   g.addColorStop(0, "rgba(9,9,11,.2)");
   g.addColorStop(0.55, "rgba(9,9,11,.85)");
@@ -173,6 +153,28 @@ export function canMakeVideo() {
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
+const BT709 = { primaries: "bt709", transfer: "bt709", matrix: "bt709", fullRange: false };
+
+// RGBA (sRGB) -> planar I420 with BT.709 coefficients, limited range (Y 16..235, UV 16..240).
+function rgbaToI420Bt709(src, dst, w, h) {
+  const ySize = w * h, cw = w >> 1, ch = h >> 1;
+  const uOff = ySize, vOff = ySize + cw * ch;
+  for (let i = 0, p = 0; i < ySize; i++, p += 4) {
+    dst[i] = Math.round(16 + (46.559 * src[p] + 156.629 * src[p + 1] + 15.812 * src[p + 2]) / 255);
+  }
+  for (let y = 0; y < ch; y++) {
+    for (let x = 0; x < cw; x++) {
+      const p0 = ((2 * y) * w + 2 * x) * 4, p1 = p0 + w * 4;
+      const r = (src[p0] + src[p0 + 4] + src[p1] + src[p1 + 4]) * 0.25;
+      const g = (src[p0 + 1] + src[p0 + 5] + src[p1 + 1] + src[p1 + 5]) * 0.25;
+      const b = (src[p0 + 2] + src[p0 + 6] + src[p1 + 2] + src[p1 + 6]) * 0.25;
+      const k = y * cw + x;
+      dst[uOff + k] = Math.round(128 + (-25.664 * r - 86.336 * g + 112 * b) / 255);
+      dst[vOff + k] = Math.round(128 + (112 * r - 101.73 * g - 10.27 * b) / 255);
+    }
+  }
+}
+
 // Fast path: every frame is encoded as soon as it is painted, no waiting for the clock.
 async function makeEncoderSink(cv) {
   if (!canGenerateFast()) return null;
@@ -195,11 +197,21 @@ async function makeEncoderSink(cv) {
   });
   enc.configure({ codec, width: OUT_W, height: OUT_H, bitrate: 8_000_000, framerate: FPS, avc: { format: "avc" } });
   let n = 0;
+  const cx = cv.getContext("2d");
+  const yuv = new Uint8Array(OUT_W * OUT_H * 3 / 2);
   return {
     kind: "fast",
-    async frame() {
+    async frame(changed = true) {
       if (err) throw err;
-      const vf = new VideoFrame(cv, { timestamp: Math.round((n * 1e6) / FPS), duration: Math.round(1e6 / FPS) });
+      // Our own RGB -> YUV (BT.709, TV range), tagged as such. A canvas frame would be tagged with the
+      // sRGB transfer, which many players (Windows, QuickTime, Telegram) show with shifted colours.
+      // A still frame (nothing moved since the last one) reuses the last conversion.
+      if (changed || n === 0) rgbaToI420Bt709(cx.getImageData(0, 0, OUT_W, OUT_H).data, yuv, OUT_W, OUT_H);
+      const vf = new VideoFrame(yuv, {
+        format: "I420", codedWidth: OUT_W, codedHeight: OUT_H,
+        timestamp: Math.round((n * 1e6) / FPS), duration: Math.round(1e6 / FPS),
+        colorSpace: BT709,
+      });
       enc.encode(vf, { keyFrame: n % (FPS * 2) === 0 });
       vf.close();
       n++;
@@ -262,53 +274,50 @@ function makeRecorderSink(cv) {
 export async function recordMeasurementsVideo({ frames, intro, outro, perMetric = 1.2, onStart, onProgress, signal }) {
   const out = document.createElement("canvas");
   out.width = OUT_W; out.height = OUT_H;
-  const c = out.getContext("2d");
+  const c = out.getContext("2d", { willReadFrequently: true }); // CPU canvas: fast pixel reads for the YUV conversion
   c.fillStyle = "#09090b"; c.fillRect(0, 0, OUT_W, OUT_H);
 
   const sink = (await makeEncoderSink(out)) || makeRecorderSink(out);
   if (!sink) throw new Error("Браузер не умеет создавать видео. Открой сайт в Chrome, Edge или Safari 17+.");
   onStart?.(sink.kind);
 
-  // Paint `dur` seconds frame by frame: paint(t in [0,1], elapsed sec).
-  const play = async (dur, paint) => {
+  // Play `dur` seconds frame by frame. paint(el) runs only while something moves (el <= settle);
+  // after that the frame is still and the sink repeats it without repainting.
+  const play = async (dur, settle, paint) => {
     const n = Math.max(1, Math.round(dur * FPS));
+    let still = false;
     for (let i = 0; i < n; i++) {
       if (signal?.cancelled) return;
       const el = i / FPS;
-      paint(Math.min(1, el / dur), el);
-      await sink.frame();
+      if (!still) paint(el);
+      await sink.frame(!still);
+      if (el > settle) still = true;
     }
   };
 
   const T = VIDEO_TIMING;
   let ok = false;
   try {
-    if (intro) await play(T.intro, (t, el) => drawCard(c, intro, el / 0.3));
+    if (intro) await play(T.intro, 0.3, (el) => drawCard(c, intro, el / 0.3));
 
-    // Copy of the previous frame's photo, for the cross-fade.
-    const prev = document.createElement("canvas");
-    let hasPrev = false;
+    // The previous metric's frame, for the cross-fade.
+    let prev = null;
     for await (const f of frames()) {
       if (signal?.cancelled) break;
-      const cur = document.createElement("canvas");
-      cur.width = f.image.width; cur.height = f.image.height;
-      cur.getContext("2d").drawImage(f.image, 0, 0);
-      await play(perMetric, (t, el) => {
-        const zk = 1.0 + 0.03 * t;
+      const cur = composeFrame(f.image);
+      await play(perMetric, Math.max(T.fade, T.caption), (el) => {
         c.fillStyle = "#09090b"; c.fillRect(0, 0, OUT_W, OUT_H);
-        if (hasPrev) drawPhoto(c, prev, 1.03, 1);
-        drawPhoto(c, cur, zk, ease(el / T.fade));
-        drawCaption(c, f, el / T.caption);
+        if (prev) c.drawImage(prev.canvas, 0, 0);
+        c.save(); c.globalAlpha = ease(el / T.fade); c.drawImage(cur.canvas, 0, 0); c.restore();
+        drawCaption(c, f, el / T.caption, cur.rect);
       });
-      prev.width = cur.width; prev.height = cur.height;
-      prev.getContext("2d").drawImage(cur, 0, 0);
-      hasPrev = true;
+      prev = cur;
       onProgress?.();
     }
 
     if (!signal?.cancelled && outro) {
       const card = outro();
-      if (card) await play(T.outro, (t, el) => drawCard(c, card, el / 0.3));
+      if (card) await play(T.outro, 0.3, (el) => drawCard(c, card, el / 0.3));
     }
     ok = !signal?.cancelled;
   } finally {

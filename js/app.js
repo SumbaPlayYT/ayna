@@ -20,6 +20,7 @@ import {
 } from "./ayna-v2-scoring.js";
 import { downloadFullReport } from "./full-report.js";
 import { recordMeasurementsVideo, canMakeVideo } from "./video-export.js";
+import { videoAbbr } from "./video-abbr.js";
 
 const MP_VERSION = "0.10.14";
 const MP_BASE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}`;
@@ -2863,18 +2864,24 @@ function videoSectionsAvailable() {
 }
 
 function tierFrame(section, index, count) {
-  const t = $("#mbar-tier");
-  const cs = getComputedStyle(t);
   return {
     image: canvas,
     section,
-    name: $("#mbar-name").textContent,
-    value: $("#mbar-val").textContent,
-    tier: t.textContent,
-    tierBg: cs.backgroundColor,
-    tierFg: cs.color,
+    name: videoAbbr(state.active) || $("#mbar-name").textContent.trim(),
+    score: videoScoreText($("#mbar-val").textContent),
+    tier: $("#mbar-tier").textContent.trim(),
     index, count,
   };
+}
+
+// The metric's own value from the bar text ("ESR · 45.4% · идеал …" -> "45.4%"):
+// drops the code, the ideal range and the "(вручную)" note.
+function videoScoreText(raw) {
+  const parts = String(raw || "").split(" · ")
+    .map((s) => s.replace(/\s*\(вручную\)\s*/, "").trim())
+    .filter(Boolean);
+  const keep = parts.filter((s) => !/^идеал/i.test(s) && s !== state.active && !/^(Разметь|Ручной тир|Нет данных)/.test(s));
+  return keep[0] || "";
 }
 
 // Codes of the current section that have a value or a tier (unrated manual items are skipped).
