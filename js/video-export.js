@@ -6,7 +6,16 @@
 //   { image: CanvasImageSource (the photo with the metric's lines), name, score, tier, index, count }
 // plus optional `intro` / `outro` cards.
 
-const OUT_W = 1080, OUT_H = 1920;
+// Output size follows the photo's proportions (set per video), so the photo fills the frame:
+// no bars, no crop. Width 1080 (or height 1920 for very tall photos), even numbers for H.264.
+let OUT_W = 1080, OUT_H = 1920;
+function setOutputSize(img) {
+  const iw = img?.width || 1080, ih = img?.height || 1920;
+  let w = 1080, h = Math.round((1080 * ih) / iw);
+  if (h > 1920) { h = 1920; w = Math.round((1920 * iw) / ih); }
+  OUT_W = Math.max(2, w - (w % 2));
+  OUT_H = Math.max(2, h - (h % 2));
+}
 const FPS = 30;
 
 export function pickVideoMime() {
@@ -21,8 +30,6 @@ export function pickVideoMime() {
   for (const [m, ext] of cands) if (MediaRecorder.isTypeSupported?.(m)) return { mime: m, ext };
   return null;
 }
-
-const ease = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : 1 - Math.pow(1 - t, 3));
 
 function wrapLines(c, text, maxW, maxLines) {
   const words = String(text || "").split(/\s+/).filter(Boolean);
@@ -44,46 +51,25 @@ function wrapLines(c, text, maxW, maxLines) {
   return out;
 }
 
-// Blurred, slightly darkened full-frame copy of a photo, made once per image.
-const blurCache = new WeakMap();
-function blurredBackdrop(img) {
-  let b = blurCache.get(img);
-  if (b) return b;
-  const iw = img.width, ih = img.height;
-  const s = Math.max(OUT_W / iw, OUT_H / ih) * 1.08;
-  b = document.createElement("canvas");
-  b.width = OUT_W; b.height = OUT_H;
-  const x = b.getContext("2d");
-  x.filter = "blur(40px) brightness(0.6)";
-  x.drawImage(img, (OUT_W - iw * s) / 2, (OUT_H - ih * s) / 2, iw * s, ih * s);
-  blurCache.set(img, b);
-  return b;
-}
-
-// Full frame for one photo: blurred copy of itself behind, the whole photo (never cropped) on top,
-// centred. Made once per metric; frames then only blend these, so a frame is cheap.
+// The photo scaled to the frame. Photos with other proportions than the first one (e.g. profile vs
+// frontal in "whole analysis") are scaled to cover the frame, centred.
 function composeFrame(img) {
   const iw = img.width, ih = img.height;
-  const s = Math.min(OUT_W / iw, OUT_H / ih);
-  const dw = Math.round(iw * s), dh = Math.round(ih * s);
-  const rect = { x: Math.round((OUT_W - dw) / 2), y: Math.round((OUT_H - dh) / 2), w: dw, h: dh };
+  const s = Math.max(OUT_W / iw, OUT_H / ih);
+  const dw = iw * s, dh = ih * s;
   const cv = document.createElement("canvas");
   cv.width = OUT_W; cv.height = OUT_H;
-  const x = cv.getContext("2d");
-  x.drawImage(blurredBackdrop(img), 0, 0);
-  x.drawImage(img, rect.x, rect.y, rect.w, rect.h);
-  return { canvas: cv, rect };
+  cv.getContext("2d").drawImage(img, (OUT_W - dw) / 2, (OUT_H - dh) / 2, dw, dh);
+  return { canvas: cv, rect: { x: 0, y: 0, w: OUT_W, h: OUT_H } };
 }
 
 const FONT = `"Inter", "Segoe UI", system-ui, -apple-system, sans-serif`;
 
 // No panel, no badge: one neat line of plain text over the bottom of the photo itself.
 // "ABBR: score Tier N" in Times New Roman, with a soft shadow so it reads on any photo.
-function drawCaption(c, f, appear, rect) {
-  const a = ease(appear);
+function drawCaption(c, f, rect) {
   const line = [`${f.name}:`, f.score, f.tier].filter(Boolean).join(" ");
   c.save();
-  c.globalAlpha = a;
   c.font = `400 58px "Times New Roman", Times, serif`;
   c.fillStyle = "#fff";
   c.textAlign = "center";
@@ -93,12 +79,12 @@ function drawCaption(c, f, appear, rect) {
   c.shadowOffsetY = 2;
   const lines = wrapLines(c, line, Math.min(OUT_W, rect.w) - 120, 3);
   const lh = 68;
-  const bottom = rect.y + rect.h - 42 + (1 - a) * 14;
+  const bottom = rect.y + rect.h - 42;
   lines.forEach((ln, i) => c.fillText(ln, OUT_W / 2, bottom - (lines.length - 1 - i) * lh));
   c.restore();
 }
 
-function drawCard(c, card, appear) {
+function drawCard(c, card) {
   c.fillStyle = "#09090b";
   c.fillRect(0, 0, OUT_W, OUT_H);
   if (card.image) {
@@ -109,12 +95,9 @@ function drawCard(c, card, appear) {
   g.addColorStop(0.55, "rgba(9,9,11,.85)");
   g.addColorStop(1, "#09090b");
   c.fillStyle = g; c.fillRect(0, 0, OUT_W, OUT_H);
-  const a = ease(appear);
   c.save();
-  c.globalAlpha = a;
-  c.translate(0, (1 - a) * 30);
   c.textAlign = "center";
-  let y = 1080;
+  let y = Math.round(OUT_H * 0.42);
   if (card.kicker) {
     c.font = `600 38px ${FONT}`; c.fillStyle = "rgba(255,255,255,.6)";
     c.fillText(card.kicker.toUpperCase(), OUT_W / 2, y); y += 130;
@@ -136,7 +119,8 @@ function drawCard(c, card, appear) {
 }
 
 // Transitions between measurements (seconds).
-export const VIDEO_TIMING = { fade: 0.18, caption: 0.25, intro: 1.4, outro: 2.4 };
+// No transitions: hard cuts between cards and measurements.
+export const VIDEO_TIMING = { intro: 1.4, outro: 2.4 };
 
 // MP4 container writer, loaded from the same CDN as MediaPipe only when a video is generated.
 const MUXER_URL = "https://cdn.jsdelivr.net/npm/mp4-muxer@5/+esm";
@@ -339,6 +323,12 @@ function makeRecorderSink(cv) {
  * @returns {Promise<{blob: Blob, ext: string} | null>}
  */
 export async function recordMeasurementsVideo({ frames, intro, outro, perMetric = 1.2, onStart, onProgress, signal }) {
+  // The first measurement decides the frame size (the photo's own proportions).
+  const it = frames()[Symbol.asyncIterator]();
+  const first = await it.next();
+  if (first.done) return null;
+  setOutputSize(first.value.image || intro?.image);
+
   const out = document.createElement("canvas");
   out.width = OUT_W; out.height = OUT_H;
   const c = out.getContext("2d", { willReadFrequently: true }); // CPU canvas: fast pixel reads for the YUV conversion
@@ -348,47 +338,42 @@ export async function recordMeasurementsVideo({ frames, intro, outro, perMetric 
   if (!sink) throw new Error("Браузер не умеет создавать видео. Открой сайт в Chrome, Edge или Safari 17+.");
   onStart?.(sink.kind);
 
-  // Play `dur` seconds frame by frame. paint(el) runs only while something moves (el <= settle);
-  // after that the frame is still and the sink repeats it without repainting.
-  const play = async (dur, settle, paint) => {
+  // Hold one still picture for `dur` seconds: painted once, then the sink repeats it.
+  const hold = async (dur, paint) => {
     const n = Math.max(1, Math.round(dur * FPS));
-    let still = false;
     for (let i = 0; i < n; i++) {
       if (signal?.cancelled) return;
-      const el = i / FPS;
-      if (!still) paint(el);
-      await sink.frame(!still);
-      if (el > settle) still = true;
+      if (i === 0) paint();
+      await sink.frame(i === 0);
     }
   };
 
   const T = VIDEO_TIMING;
   let ok = false;
   try {
-    if (intro) await play(T.intro, 0.3, (el) => drawCard(c, intro, el / 0.3));
+    // The first measurement's picture is copied now, before the intro, so nothing can change it.
+    let pending = { f: first.value, cur: composeFrame(first.value.image) };
+    if (intro) await hold(T.intro, () => drawCard(c, intro));
 
-    // The previous metric's frame, for the cross-fade.
-    let prev = null;
-    for await (const f of frames()) {
-      if (signal?.cancelled) break;
-      const cur = composeFrame(f.image);
-      await play(perMetric, Math.max(T.fade, T.caption), (el) => {
-        c.fillStyle = "#09090b"; c.fillRect(0, 0, OUT_W, OUT_H);
-        if (prev) c.drawImage(prev.canvas, 0, 0);
-        c.save(); c.globalAlpha = ease(el / T.fade); c.drawImage(cur.canvas, 0, 0); c.restore();
-        drawCaption(c, f, el / T.caption, cur.rect);
+    while (pending && !signal?.cancelled) {
+      const { f, cur } = pending;
+      await hold(perMetric, () => {
+        c.drawImage(cur.canvas, 0, 0);
+        drawCaption(c, f, cur.rect);
       });
-      prev = cur;
       onProgress?.();
+      const nx = await it.next();
+      pending = nx.done ? null : { f: nx.value, cur: composeFrame(nx.value.image) };
     }
 
     if (!signal?.cancelled && outro) {
       const card = outro();
-      if (card) await play(T.outro, 0.3, (el) => drawCard(c, card, el / 0.3));
+      if (card) await hold(T.outro, () => drawCard(c, card));
     }
     ok = !signal?.cancelled;
   } finally {
     var result = await sink.finish(!ok);
+    if (!ok) await it.return?.();
   }
   return result;
 }

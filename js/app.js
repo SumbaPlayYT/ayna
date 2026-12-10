@@ -2911,7 +2911,7 @@ function openVideoDialog() {
   wrap.innerHTML = `
     <div class="vx-card" role="dialog" aria-modal="true" aria-label="Видео с замерами">
       <h3>Видео с замерами</h3>
-      <p>Каждый замер по очереди появляется на лице вместе со значением и тиром. Вертикальное видео 1080×1920 создаётся прямо в браузере — фото никуда не отправляется.</p>
+      <p>Каждый замер по очереди появляется на лице вместе со значением и тиром. Видео в пропорциях фото (ширина 1080) создаётся прямо в браузере — фото никуда не отправляется.</p>
       <div class="vx-speed"><span>Темп</span><div class="toggle" id="vx-speed">${VIDEO_SPEEDS.map((s) => `<button data-s="${s.sec}" class="${s.sec === state.videoSpeed ? "on" : ""}">${s.ru}</button>`).join("")}</div></div>
       <div class="vx-opts">
         ${curOk ? `<button class="btn" data-vx="current">Только этот раздел · ${esc($("#an-title").textContent)}</button>` : ""}
