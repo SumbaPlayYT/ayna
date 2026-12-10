@@ -167,7 +167,8 @@ export function computeMiscCV(canvas, landmarks, P, frontalResult, pose = null) 
   const ctx = canvas.getContext("2d", { willReadFrequently: true });
   const img = ctx.getImageData(0, 0, W, H).data;
 
-  const { Q } = frontalResult || levelFrame(P);
+  const lf = frontalResult?.rot ? frontalResult : levelFrame(P);
+  const { Q, rot, unrot } = lf;
   const ipd = dist(Q.pupilA, Q.pupilB) || 1;
   const bizygo = Math.abs(Q.zygB.x - Q.zygA.x) || ipd * 2.1;
   const midX = (Q.pupilA.x + Q.pupilB.x) / 2;
@@ -378,6 +379,74 @@ export function computeMiscCV(canvas, landmarks, P, frontalResult, pose = null) 
     lipPatch ? { key: "lip", ru: "Губы", hex: lipPatch.hex, L: lipPatch.L, a: lipPatch.a, b: lipPatch.b } : null,
   ].filter(Boolean);
 
+  // 6. Ayna v2 extended 2D metrics & eye micro-symmetry
+  const tiltDeg = (inner, outer) => (inner && outer)
+    ? (Math.atan2(inner.y - outer.y, Math.abs(outer.x - inner.x)) * 180) / Math.PI
+    : null;
+  const rotLm = (idx) => {
+    const p = lmPx(idx);
+    return p ? rot(p) : null;
+  };
+  const q70 = rotLm(70), q46 = rotLm(46), q300 = rotLm(300), q276 = rotLm(276);
+  const browTailA = q70 && q46 ? (q70.x <= q46.x ? q70 : q46) : (q70 || q46 || Q.browPeakA);
+  const browTailB = q300 && q276 ? (q300.x >= q276.x ? q300 : q276) : (q300 || q276 || Q.browPeakB);
+  const eaw = browTailA && browTailB ? Math.abs(browTailB.x - browTailA.x) : null;
+  const browLengthRatio = eaw != null ? eaw / bizygo : null;
+
+  const pflA = dist(Q.innerA, Q.outerA);
+  const pflB = dist(Q.innerB, Q.outerB);
+  const irisToPfl = (pflA > 0 && pflB > 0 && irisDiamA > 0 && irisDiamB > 0)
+    ? ((pflA / irisDiamA) + (pflB / irisDiamB)) / 2
+    : null;
+
+  const radixA = rotLm(193), radixB = rotLm(417);
+  const radixWidthPct = radixA && radixB ? (Math.abs(radixB.x - radixA.x) / icd) * 100 : null;
+  const dorsumA = rotLm(196), dorsumB = rotLm(419);
+  const dorsumWidthPct = dorsumA && dorsumB ? (Math.abs(dorsumB.x - dorsumA.x) / icd) * 100 : null;
+
+  const q162 = rotLm(162), q389 = rotLm(389), q127 = rotLm(127), q356 = rotLm(356);
+  const span1 = q162 && q389 ? Math.abs(q389.x - q162.x) : 0;
+  const span2 = q127 && q356 ? Math.abs(q356.x - q127.x) : 0;
+  const upperOvalW = Math.max(span1, span2);
+  const cranialW = upperOvalW > 0 ? upperOvalW * 1.045 : null;
+  const cranialWidthRatio = cranialW != null ? cranialW / bizygo : null;
+  const cranY = q162 && q389 ? (q162.y + q389.y) / 2 : Q.templeA.y;
+  const cranCenterX = q162 && q389 ? (q162.x + q389.x) / 2 : midX;
+
+  const neckToBizygoPct = Q.neckA && Q.neckB ? (Math.abs(Q.neckB.x - Q.neckA.x) / bizygo) * 100 : null;
+  const lowerFaceIndex = Q.menton && Q.pupilMid ? Math.abs(Q.menton.y - Q.pupilMid.y) / bizygo : null;
+  const radixHeightToPupil = Q.nasion && Q.pupilMid ? (Q.pupilMid.y - Q.nasion.y) / ipd : null;
+
+  const ctA = tiltDeg(Q.innerA, Q.outerA), ctB = tiltDeg(Q.innerB, Q.outerB);
+  const btA = tiltDeg(Q.browHeadA, Q.browPeakA), btB = tiltDeg(Q.browHeadB, Q.browPeakB);
+  const mcaA = tiltDeg(Q.innerA, Q.mcaA), mcaB = tiltDeg(Q.innerB, Q.mcaB);
+  const earA = pflA / Math.max(1, Math.abs(Q.botA.y - Q.topA.y));
+  const earB = pflB / Math.max(1, Math.abs(Q.botB.y - Q.topB.y));
+  const qBridgeMid = rotLm(197);
+  const dorsumSymErrs = [];
+  if (radixA && radixB) {
+    const mx = 2 * midX - radixB.x;
+    dorsumSymErrs.push(Math.hypot(radixA.x - mx, radixA.y - radixB.y) / ipd);
+  }
+  if (dorsumA && dorsumB) {
+    const mx = 2 * midX - dorsumB.x;
+    dorsumSymErrs.push(Math.hypot(dorsumA.x - mx, dorsumA.y - dorsumB.y) / ipd);
+  }
+  for (const pt of [Q.nasion, qBridgeMid, Q.noseTip].filter(Boolean)) {
+    dorsumSymErrs.push(Math.abs(pt.x - midX) / ipd);
+  }
+  const dorsumSymPct = dorsumSymErrs.length
+    ? (dorsumSymErrs.reduce((s, x) => s + x, 0) / dorsumSymErrs.length) * 100
+    : null;
+
+  const eyeMicroSym = {
+    ctDiff: ctA != null && ctB != null ? Math.abs(ctA - ctB) : null,
+    btDiff: btA != null && btB != null ? Math.abs(btA - btB) : null,
+    mcaDiff: mcaA != null && mcaB != null ? Math.abs(mcaA - mcaB) : null,
+    earDiff: Math.abs(earA - earB),
+    dorsumSymPct,
+  };
+
   return {
     symmetry,
     geom: { scleralShow, ptosisMrd1, nawRatio, lipFullnessPct },
@@ -400,6 +469,29 @@ export function computeMiscCV(canvas, landmarks, P, frontalResult, pose = null) 
       cjr,
       parCompactness,
       jawEdgeContrast,
+    },
+    v2: {
+      browLengthRatio,
+      irisToPfl,
+      radixWidthPct,
+      dorsumWidthPct,
+      cranialWidthRatio,
+      neckToBizygoPct,
+      lowerFaceIndex,
+      radixHeightToPupil,
+      eyeMicroSym,
+      guides: {
+        browTailImgA: browTailA ? unrot(browTailA) : P.browPeakA,
+        browTailImgB: browTailB ? unrot(browTailB) : P.browPeakB,
+        rIrisA,
+        rIrisB,
+        radixImgA: radixA ? unrot(radixA) : null,
+        radixImgB: radixB ? unrot(radixB) : null,
+        dorsumImgA: dorsumA ? unrot(dorsumA) : null,
+        dorsumImgB: dorsumB ? unrot(dorsumB) : null,
+        cranImgA: cranialW ? unrot({ x: cranCenterX - cranialW / 2, y: cranY }) : P.templeA,
+        cranImgB: cranialW ? unrot({ x: cranCenterX + cranialW / 2, y: cranY }) : P.templeB,
+      },
     },
     coloring: {
       swatches,

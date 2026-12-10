@@ -38,7 +38,7 @@
       <div class="hero-copy">
         <div class="trust"><span class="dot"></span>Фото не покидает твоё устройство</div>
         <h1>Твоё лицо.<br><span class="serif-i">В цифрах.</span></h1>
-        <p class="lede">Полный разбор по 4 пилларам: Анфас (41, Азия/Европа), Профиль (27), Misc (47, авто-CV + ручные тиры), Angularity и Dimorphism — без подгонки и завышения баллов.</p>
+        <p class="lede">Научная иерархическая система <b>Ayna v2</b> и классический разбор по 4 пилларам: Анфас, Профиль, Здоровье и обрамление, Рельеф и Диморфизм — с защитой от завышения оценок и сравнением моделей в один клик.</p>
 
         <div class="upload" id="upload">
           <div class="upload-head">
@@ -64,6 +64,7 @@
               <span class="chip">😐 без улыбки</span>
             </div>
             <button class="link-btn" id="demo">Попробовать на демо-лице</button>
+            <button class="link-btn" id="resume" hidden>← Вернуться к анализу</button>
           </div>
         </div>
       </div>
@@ -123,6 +124,7 @@
             <button data-v="overall">Итог</button>
           </div>
           <button class="btn ghost small" id="export-html" hidden>Сохранить HTML</button>
+          <button class="btn ghost small" id="export-video" hidden title="Видео: каждый замер на лице и его тир">Видео</button>
           <button class="btn ghost small" data-pick>Другое фото</button>
           <button class="btn small" id="back">На главную</button>
         </div>
@@ -133,6 +135,11 @@
         <div id="loading-text">Загружаю модель разметки лица…</div>
       </div>
       <div class="error" id="error" hidden></div>
+      <div class="panel upload-inline" id="upload-inline" hidden>
+        <div class="ui-title" id="ui-title">Добавь фото в профиль 90°</div>
+        <p class="ui-sub" id="ui-sub"></p>
+        <div class="ui-actions"><button class="btn" data-pick>Выбрать фото</button></div>
+      </div>
 
       <div class="an-grid" id="result" hidden>
         <aside class="panel photo-panel">
@@ -170,7 +177,7 @@
           <div class="panel photo-extra">
           <div class="profile-guide" id="profile-guide" hidden>
             <div class="pg-top">
-              <span class="eyebrow" id="pg-step">Точка 1 из 24</span>
+              <span class="eyebrow" id="pg-step">Точка 1 из 26</span>
               <div class="toggle" id="facing-toggle" aria-label="Направление профиля">
                 <button class="on" data-v="right">Лицом вправо →</button>
                 <button data-v="left">← Лицом влево</button>
@@ -222,6 +229,10 @@
           <div class="panel list-panel" id="list-panel">
             <div class="list-tools">
               <div class="list-toggles">
+                <div class="toggle" id="system-toggle" aria-label="Система оценки">
+                  <button class="on" data-v="v2">Ayna v2</button>
+                  <button data-v="v1">Классика v1</button>
+                </div>
                 <div class="toggle" id="norm-toggle" aria-label="Норма оценки">
                   <button class="on" data-v="asian">Азия / ЦА</button>
                   <button data-v="european">Европа</button>
@@ -265,7 +276,7 @@
       </div>
       <div class="steps">
         <div class="step reveal"><span class="num">01</span><h3>Фото</h3><p>Анфас или строгий профиль 90° без наклона головы. Лучше снимать с 1.5 м+ — близкое селфи искажает нос.</p></div>
-        <div class="step reveal"><span class="num">02</span><h3>Разметка</h3><p>Анфас размечается нейросетью (478 точек); в профиле — пошаговая разметка 24 точек с выравниванием по Франкфурту или NHP и лупой.</p></div>
+        <div class="step reveal"><span class="num">02</span><h3>Разметка</h3><p>Анфас размечается нейросетью (478 точек); в профиле — пошаговая разметка 26 точек с выравниванием по Франкфурту или NHP и лупой.</p></div>
         <div class="step reveal"><span class="num">03</span><h3>Поправка</h3><p>Линию волос, углы челюсти и порион можно подправить руками за пару секунд — расчёт пересчитается мгновенно.</p></div>
         <div class="step reveal"><span class="num">04</span><h3>Отчёт</h3><p>Балл из 100, три группы метрик, градиентная шкала отклонений и экспорт полного отчёта в автономный HTML.</p></div>
       </div>
@@ -308,8 +319,8 @@
 
   <section>
     <div class="container features">
-      <div class="feature reveal"><span class="eyebrow">4 пиллара + Итог</span><h3>Harmony · Misc · Angularity · Dimorphism</h3><p>Штрафы и веса едины для всех; в Misc учитываются азиатские и ЦА-ориентиры (лимб, качество волос, подглазничный объём, ширина крыльев носа), а неразмеченные ручные пункты честно не искажают балл.</p></div>
-      <div class="feature reveal"><span class="eyebrow">Анфас · 41 и Профиль · 27</span><h3>Геометрия и цвет лица</h3><p>Анфас (Азия и Европа, муж.) и боковой профиль (муж. / жен. с выравниванием по Франкфурту) дополняются локальным анализом оттенка кожи, склер, контраста и симметрии.</p></div>
+      <div class="feature reveal"><span class="eyebrow">Ayna v2 · Анти-оверрейт</span><h3>Иерархические зоны и честный итог</h3><p>Штрафы, шкала тиров и ограничитель критических провалов едины для всех. Фиксированный бюджет каждой анатомической зоны исключает двойной счёт, а индекс уверенности честно отмечает неполные замеры.</p></div>
+      <div class="feature reveal"><span class="eyebrow">Анфас + Профиль</span><h3>Геометрия, ухо и палитра</h3><p>Анфас (41 базовое + 5 доп. соотношений v2) и боковой профиль (27 + посадка и наклон уха) дополняются локальным анализом тона кожи, склер, контраста и по-глазной симметрии.</p></div>
       <div class="feature reveal"><span class="eyebrow">Колоринг и архетип</span><h3>Карточка типажа без штрафа</h3><p>Определяет палитру лица, фототип кожи, контрастность и 4 оси типажа (открытость взгляда, диморфизм, выразительность черт, костный рельеф) прямо в браузере.</p></div>
     </div>
   </section>

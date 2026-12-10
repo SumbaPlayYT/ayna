@@ -267,6 +267,15 @@ export function scoreMiscAll(cv, sheet, { norm = "asian", gender = "male", mode 
   };
 }
 
+// Helper: resolve metric key across real computed names and legacy shorthands
+function pickVal(obj, ...keys) {
+  if (!obj) return null;
+  for (const k of keys) {
+    if (obj[k] != null && Number.isFinite(obj[k])) return obj[k];
+  }
+  return null;
+}
+
 // =====================================================================
 // 2. ANGULARITY SCORER (10 Rizza items, max 165)
 // =====================================================================
@@ -276,45 +285,52 @@ function autoAngularityMetric(item, cv, frontalValues, profileValues, { mode = "
   const fv = frontalValues || {};
   const pv = profileValues || {};
   const a2 = cv?.angularity2d || {};
+  const bigonial = pickVal(fv, "BIGONIAL W", "BIGONIAL");
+  const ctpr = pickVal(fv, "CTPR", "CHIN_PHILTRUM");
+  const gonial = pickVal(pv, "GONIAL");
+  const maxProj = pickVal(pv, "MAXILLA_PROJ");
+  const convG = pickVal(pv, "CONVEXITY_G", "FACIAL_CONVEXITY");
+  const ramusMand = pickVal(pv, "RAMUS_MAND", "RAMUS_MANDIBLE");
+  const cma = pickVal(pv, "SUBMENTAL", "CMA");
 
   switch (item.id) {
     case 301: { // Mandible visibility (front)
-      const qBig = fv.BIGONIAL != null ? unitGood(fv.BIGONIAL, 74, 90) : null;
+      const qBig = bigonial != null ? unitGood(bigonial, 74, 90) : null;
       const qGrad = a2.jawEdgeContrast != null ? unitGood(a2.jawEdgeContrast, 0.9, 4.2) : null;
       const u = avgUnit([qBig, qGrad, qGrad]);
       return u != null ? mapHigherBetter(u * 100, [82, 69, 56, 44, 32, 20], s, smooth) : null;
     }
     case 303: { // Gonion sharpness
       const qJfa = fv.JFA != null ? 1 - clamp(Math.abs(fv.JFA - 89) / 14, 0, 1) : null;
-      const qGa = pv.GONIAL != null ? 1 - clamp(Math.abs(pv.GONIAL - 118) / 18, 0, 1) : null;
+      const qGa = gonial != null ? 1 - clamp(Math.abs(gonial - 118) / 18, 0, 1) : null;
       const qGrad = a2.jawEdgeContrast != null ? unitGood(a2.jawEdgeContrast, 0.9, 4.2) : null;
       const u = avgUnit([qJfa, qGa, qGrad]);
       return u != null ? mapHigherBetter(u * 100, [82, 69, 56, 44, 32, 20], s, smooth) : null;
     }
     case 304: { // Facial depth (from profile if present)
-      if (pv.MAXILLA_PROJ == null && pv.FACIAL_CONVEXITY == null) return null;
-      const qMax = pv.MAXILLA_PROJ != null ? 1 - clamp(Math.abs(pv.MAXILLA_PROJ - 92) / 10, 0, 1) : null;
-      const qConv = pv.FACIAL_CONVEXITY != null ? 1 - clamp(Math.abs(pv.FACIAL_CONVEXITY - 169) / 12, 0, 1) : null;
+      if (maxProj == null && convG == null) return null;
+      const qMax = maxProj != null ? 1 - clamp(Math.abs(maxProj - 0.92) / 0.35, 0, 1) : null;
+      const qConv = convG != null ? 1 - clamp(Math.abs(convG - 169) / 12, 0, 1) : null;
       const u = avgUnit([qMax, qConv]);
       return u != null ? mapHigherBetter(u * 100, [84, 71, 58, 45, 33, 20], s, smooth) : null;
     }
     case 305: { // Mandible & ramus (from profile if present)
-      if (pv.RAMUS_MANDIBLE == null) return null;
-      const qRam = unitGood(pv.RAMUS_MANDIBLE, 0.42, 0.72);
+      if (ramusMand == null) return null;
+      const qRam = unitGood(ramusMand, 0.42, 0.72);
       const qJfa = fv.JFA != null ? 1 - clamp(Math.abs(fv.JFA - 89) / 14, 0, 1) : null;
       const u = avgUnit([qRam, qRam, qJfa]);
       return u != null ? mapHigherBetter(u * 100, [82, 68, 55, 42, 30, 18], s, smooth) : null;
     }
     case 308: { // Chin angularity
-      if (fv.CHIN_PHILTRUM == null && fv.JFA == null) return null;
-      const qCp = fv.CHIN_PHILTRUM != null ? 1 - clamp(Math.abs(fv.CHIN_PHILTRUM - 2.3) / 0.85, 0, 1) : null;
+      if (ctpr == null && fv.JFA == null) return null;
+      const qCp = ctpr != null ? 1 - clamp(Math.abs(ctpr - 2.3) / 0.85, 0, 1) : null;
       const qJfa = fv.JFA != null ? 1 - clamp(Math.abs(fv.JFA - 89) / 15, 0, 1) : null;
       const u = avgUnit([qCp, qJfa]);
       return u != null ? mapHigherBetter(u * 100, [83, 70, 57, 45, 33, 20], s, smooth) : null;
     }
     case 309: { // Lower/midface fat (CJR + PAR + profile CMA)
       const qCjr = a2.cjr != null ? unitGood(a2.cjr, 1.04, 1.24) : null;
-      const qCma = pv.CMA != null ? unitGood(pv.CMA, 132, 102) : null;
+      const qCma = cma != null ? unitGood(cma, 132, 102) : null;
       const qPar = a2.parCompactness != null ? unitGood(a2.parCompactness, 1.18, 1.38) : null;
       const u = avgUnit([qCjr, qPar, qCma]);
       return u != null ? mapHigherBetter(u * 100, [82, 68, 55, 43, 30, 18], s, smooth) : null;
@@ -399,48 +415,63 @@ function autoDimorphismMetric(item, cv, fv, pv, { gender = "male", mode = "tiers
   const p = pv || {};
   const isF = gender === "female";
 
+  const bigonial = pickVal(f, "BIGONIAL W", "BIGONIAL");
+  const browSetness = pickVal(f, "BROW SETNESS", "BROW_SETNESS");
+  const browTilt = pickVal(f, "BROW TILT", "BROW_TILT");
+  const neckWidth = pickVal(f, "NECK WIDTH", "NECK_WIDTH");
+  const thirdLow = pickVal(f, "LOWER THIRD", "THIRD_LOW");
+  const thirdMid = pickVal(f, "MIDDLE THIRD", "THIRD_MID");
+  const ctpr = pickVal(f, "CTPR", "CHIN_PHILTRUM");
+  const canthal = pickVal(f, "CANTHAL TILT", "CANTHAL");
+  const bitemporal = pickVal(f, "BITEMPORAL W", "BITEMPORAL");
+
+  const nfa = pickVal(p, "NASOFRONTAL", "NFA");
+  const browSlope = pickVal(p, "BROWRIDGE", "BROW_SLOPE");
+  const gonial = pickVal(p, "GONIAL");
+  const ramusMand = pickVal(p, "RAMUS_MAND", "RAMUS_MANDIBLE");
+
   switch (item.id) {
     // --- Rizza 15 items (#401–#415) ---
-    case 401: return mapBand(f.BIGONIAL, isF ? 82 : 87, isF ? 88 : 93, [0, 2.5, 5.5, 9.0], s, smooth);
-    case 402: return p.NFA != null ? mapBand(p.NFA, isF ? 123 : 102, isF ? 137 : 121, [0, 5, 11, 18], s, smooth) : null;
-    case 403: return p.BROW_SLOPE != null ? mapBand(p.BROW_SLOPE, isF ? 8 : 17, isF ? 17 : 26, [0, 3, 7, 11], s, smooth) : null;
+    case 401: return bigonial != null ? mapBand(bigonial, isF ? 82 : 87, isF ? 88 : 93, [0, 2.5, 5.5, 9.0], s, smooth) : null;
+    case 402: return nfa != null ? mapBand(nfa, isF ? 123 : 102, isF ? 137 : 121, [0, 5, 11, 18], s, smooth) : null;
+    case 403: return browSlope != null ? mapBand(browSlope, isF ? 8 : 17, isF ? 17 : 26, [0, 3, 7, 11], s, smooth) : null;
     case 404: {
-      if (f.BROW_SETNESS == null && f.BROW_TILT == null) return null;
-      const qSet = f.BROW_SETNESS != null ? (isF ? unitGood(f.BROW_SETNESS, 96, 84) : unitGood(f.BROW_SETNESS, 82, 95)) : null;
-      const qTilt = f.BROW_TILT != null ? (isF ? 1 - clamp(Math.abs(f.BROW_TILT - 15) / 10, 0, 1) : 1 - clamp(Math.abs(f.BROW_TILT - 7) / 9, 0, 1)) : null;
+      if (browSetness == null && browTilt == null) return null;
+      const qSet = browSetness != null ? (isF ? unitGood(browSetness, 96, 84) : unitGood(browSetness, 82, 95)) : null;
+      const qTilt = browTilt != null ? (isF ? 1 - clamp(Math.abs(browTilt - 15) / 10, 0, 1) : 1 - clamp(Math.abs(browTilt - 7) / 9, 0, 1)) : null;
       const u = avgUnit([qSet, qTilt]);
       return u != null ? mapHigherBetter(u * 100, [82, 67, 52, 35], s, smooth) : null;
     }
-    case 405: return f.NECK_WIDTH != null ? mapBand(f.NECK_WIDTH, isF ? 75 : 90, isF ? 84 : 102, [0, 5, 11, 18], s, smooth) : null;
+    case 405: return neckWidth != null ? mapBand(neckWidth, isF ? 75 : 90, isF ? 84 : 102, [0, 5, 11, 18], s, smooth) : null;
     case 406: {
-      if (f.THIRD_LOW == null || f.THIRD_MID == null) return null;
-      const u = isF ? 1 - clamp(Math.abs(f.THIRD_MID - 34.5) / 5, 0, 1) : unitGood(f.THIRD_LOW, 29, 36);
+      if (thirdLow == null || thirdMid == null) return null;
+      const u = isF ? 1 - clamp(Math.abs(thirdMid - 34.5) / 5, 0, 1) : unitGood(thirdLow, 29, 36);
       return mapHigherBetter(u * 100, [82, 66, 50, 32], s, smooth);
     }
-    case 407: return mapBand(f.TFWHR, isF ? 1.28 : 1.33, isF ? 1.33 : 1.39, [0, 0.04, 0.08, 0.13], s, smooth);
-    case 408: return p.GONIAL != null ? mapBand(p.GONIAL, isF ? 123 : 110, isF ? 131 : 118, [0, 4, 9, 15], s, smooth) : null;
-    case 409: return mapBand(f.EAR, isF ? 2.5 : 3.0, isF ? 3.2 : 3.7, [0, 0.25, 0.55, 0.9], s, smooth);
+    case 407: return f.TFWHR != null ? mapBand(f.TFWHR, isF ? 1.28 : 1.33, isF ? 1.33 : 1.39, [0, 0.04, 0.08, 0.13], s, smooth) : null;
+    case 408: return gonial != null ? mapBand(gonial, isF ? 123 : 110, isF ? 131 : 118, [0, 4, 9, 15], s, smooth) : null;
+    case 409: return f.EAR != null ? mapBand(f.EAR, isF ? 2.5 : 3.0, isF ? 3.2 : 3.7, [0, 0.25, 0.55, 0.9], s, smooth) : null;
     case 410: {
-      if (f.CHIN_PHILTRUM == null && f.JFA == null) return null;
-      const qCp = f.CHIN_PHILTRUM != null ? (isF ? 1 - clamp(Math.abs(f.CHIN_PHILTRUM - 2.15) / 0.8, 0, 1) : unitGood(f.CHIN_PHILTRUM, 1.7, 2.5)) : null;
+      if (ctpr == null && f.JFA == null) return null;
+      const qCp = ctpr != null ? (isF ? 1 - clamp(Math.abs(ctpr - 2.15) / 0.8, 0, 1) : unitGood(ctpr, 1.7, 2.5)) : null;
       const qJfa = f.JFA != null ? (isF ? unitGood(f.JFA, 84, 96) : 1 - clamp(Math.abs(f.JFA - 88) / 12, 0, 1)) : null;
       const u = avgUnit([qCp, qJfa]);
       return u != null ? mapHigherBetter(u * 100, [82, 67, 52, 34], s, smooth) : null;
     }
-    case 411: return p.RAMUS_MANDIBLE != null ? mapBand(p.RAMUS_MANDIBLE, isF ? 0.54 : 0.62, isF ? 0.66 : 0.80, [0, 0.06, 0.13, 0.21], s, smooth) : null;
-    case 412: return mapBand(f.CANTHAL, isF ? 6.5 : 3.0, isF ? 9.5 : 6.0, [0, 2.0, 4.5, 7.5], s, smooth);
+    case 411: return ramusMand != null ? mapBand(ramusMand, isF ? 0.54 : 0.62, isF ? 0.66 : 0.80, [0, 0.06, 0.13, 0.21], s, smooth) : null;
+    case 412: return canthal != null ? mapBand(canthal, isF ? 6.5 : 3.0, isF ? 9.5 : 6.0, [0, 2.0, 4.5, 7.5], s, smooth) : null;
     case 414: {
       const lp = cv?.geom?.lipFullnessPct;
       if (lp == null) return null;
       return mapBand(lp, isF ? 27 : 20, isF ? 35 : 26, [0, 3.0, 6.5, 10.5], s, smooth);
     }
 
-    // --- Weighted 1723949 / 2447300 items (#501–#511) ---
-    case 502: return p.NFA != null ? mapBand(p.NFA, isF ? 120 : 106, isF ? 137 : 126, [0, 6, 13, 21], s, smooth) : null;
+    // --- Weighted dimorphism items (#501–#511) ---
+    case 502: return nfa != null ? mapBand(nfa, isF ? 120 : 106, isF ? 137 : 126, [0, 6, 13, 21], s, smooth) : null;
     case 503: {
-      if (f.CHIN_PHILTRUM == null && f.JFA == null) return null;
+      if (ctpr == null && f.JFA == null) return null;
       const u = avgUnit([
-        f.CHIN_PHILTRUM != null ? (isF ? 1 - clamp(Math.abs(f.CHIN_PHILTRUM - 2.15) / 0.8, 0, 1) : unitGood(f.CHIN_PHILTRUM, 1.7, 2.55)) : null,
+        ctpr != null ? (isF ? 1 - clamp(Math.abs(ctpr - 2.15) / 0.8, 0, 1) : unitGood(ctpr, 1.7, 2.55)) : null,
         f.JFA != null ? (isF ? unitGood(f.JFA, 84, 96) : 1 - clamp(Math.abs(f.JFA - 89) / 13, 0, 1)) : null,
       ]);
       return u != null ? mapHigherBetter(u * 100, [82, 66, 50, 34], s, smooth) : null;
@@ -451,9 +482,9 @@ function autoDimorphismMetric(item, cv, fv, pv, { gender = "male", mode = "tiers
       const u = isF ? 1 - clamp(Math.abs(cjr - 1.09) / 0.15, 0, 1) : unitGood(cjr, 1.03, 1.24);
       return mapHigherBetter(u * 100, [80, 65, 50, 34], s, smooth);
     }
-    case 505: return p.RAMUS_MANDIBLE != null ? mapBand(p.RAMUS_MANDIBLE, isF ? 0.54 : 0.62, isF ? 0.66 : 0.80, [0, 0.06, 0.13, 0.21], s, smooth) : null;
-    case 506: return mapBand(f.BIGONIAL, isF ? 82 : 86, isF ? 88 : 93, [0, 2.5, 5.5, 9.0], s, smooth);
-    case 507: return mapBand(f.BITEMPORAL, isF ? 80 : 84, isF ? 92 : 93, [0, 3, 6.5, 11], s, smooth);
+    case 505: return ramusMand != null ? mapBand(ramusMand, isF ? 0.54 : 0.62, isF ? 0.66 : 0.80, [0, 0.06, 0.13, 0.21], s, smooth) : null;
+    case 506: return bigonial != null ? mapBand(bigonial, isF ? 82 : 86, isF ? 88 : 93, [0, 2.5, 5.5, 9.0], s, smooth) : null;
+    case 507: return bitemporal != null ? mapBand(bitemporal, isF ? 80 : 84, isF ? 92 : 93, [0, 3, 6.5, 11], s, smooth) : null;
     case 510: {
       const fwhr = f.FWHR;
       const cjr = cv?.angularity2d?.cjr;
@@ -573,12 +604,16 @@ export function classifyArchetype({ frontalValues, profileValues, cv, dimoScore1
   const pv = profileValues || {};
   const con = cv?.contrast || {};
 
+  const fvBrowSet = pickVal(fv, "BROW SETNESS", "BROW_SETNESS");
+  const fvCanthal = pickVal(fv, "CANTHAL TILT", "CANTHAL");
+  const pvNfa = pickVal(pv, "NASOFRONTAL", "NFA");
+
   // Axis 1: Trust (0 = Low-Trust / Hunter, 100 = High-Trust / Approachable)
   const trustParts = [
     fv.EAR != null ? unitGood(fv.EAR, 3.8, 2.3) : null, // rounder eyes = higher trust
-    fv.BROW_SETNESS != null ? unitGood(fv.BROW_SETNESS, 96, 83) : null, // higher brows = higher trust
-    fv.CANTHAL != null ? (1 - clamp(Math.abs(fv.CANTHAL - 4) / 7, 0, 1)) : null,
-    pv.NFA != null ? unitGood(pv.NFA, 110, 138) : null,
+    fvBrowSet != null ? unitGood(fvBrowSet, 96, 83) : null, // higher brows = higher trust
+    fvCanthal != null ? (1 - clamp(Math.abs(fvCanthal - 4) / 7, 0, 1)) : null,
+    pvNfa != null ? unitGood(pvNfa, 110, 138) : null,
   ];
   const trust = Math.round((avgUnit(trustParts) ?? 0.5) * 100);
 

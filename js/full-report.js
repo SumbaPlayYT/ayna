@@ -10,6 +10,9 @@ import {
   loadMiscSheet, loadPillarsSheet, scoreMiscAll, scoreAngularityAll, scoreDimorphismAll,
   classifyArchetype, scoreOverall,
 } from "./pillars-scoring.js";
+import {
+  loadAynaV2Sheet, tierBadgeClass, fmtTierLabel, scoreHarmonyV2, scorePillarV2, scoreOverallV2,
+} from "./ayna-v2-scoring.js";
 
 const GROUP_RU = { MIR: "Главные", RWHI: "Высокая важность", LIR: "Дополнительные" };
 const GROUP_SUB = { MIR: "45% балла", RWHI: "40% балла", LIR: "15% балла" };
@@ -239,15 +242,78 @@ function buildProfileOverlay(m, r, s, pRes, pW, gender, mode) {
   return ov;
 }
 
+function buildV2SuppOverlay(it, s, kind, fP, pRes, cv, fW, fH, pW, gender, mode) {
+  const tierText = !s ? "—" : mode === "smooth" ? `${s.score100.toFixed(0)}%` : fmtTierLabel(s.tier);
+  const tierClass = s ? tierBadgeClass(s.tier) : "na";
+  const valText = s?.valText || "Не оценено";
+
+  if (kind === "profile") {
+    if (!pRes?.Q?.earTop || !pRes?.Q?.earBot) return null;
+    const { Q, unrot, dir } = pRes;
+    const ov = newStageData("profile", {
+      title: it.ru, val: valText, ideal: `Идеал: ${it.ideal_text}`, tierText, tierClass,
+    });
+    const k = Math.max(0.85, (pW || 700) / 420);
+    if (it.code === "H_EAR_H") {
+      const spanX = Math.max(80 * k, Math.abs(Q.glabella.x - Q.earTop.x) * 1.15);
+      pushLine(ov, unrot({ x: Q.earTop.x - dir * 18 * k, y: Q.glabella.y }), unrot({ x: Q.earTop.x + dir * spanX, y: Q.glabella.y }), "#7dd3fc", true);
+      pushLine(ov, unrot({ x: Q.earBot.x - dir * 18 * k, y: Q.subnasale.y }), unrot({ x: Q.earBot.x + dir * spanX, y: Q.subnasale.y }), "#fcd34d", true);
+      pushLine(ov, unrot(Q.earTop), unrot(Q.earBot), "#86efac");
+      pushDot(ov, unrot(Q.earTop), "#86efac"); pushDot(ov, unrot(Q.earBot), "#86efac");
+      ov.legend.push({ label: "A", ru: "Верх и мочка уха к уровням лица", val: valText, c: "#86efac" });
+    } else {
+      const vRef = { x: Q.earBot.x, y: Q.earTop.y };
+      pushLine(ov, unrot(Q.earBot), unrot(vRef), "rgba(255,255,255,.65)", true);
+      pushLine(ov, unrot(Q.earBot), unrot(Q.earTop), "#fda4af");
+      pushArc(ov, unrot(Q.earBot), unrot(vRef), unrot(Q.earTop), 26 * k, "#fda4af");
+      ov.legend.push({ label: "A", ru: "Наклон оси уха к вертикали", val: valText, c: "#fda4af" });
+    }
+    return ov;
+  }
+
+  if (!fP) return null;
+  const ov = newStageData("frontal", {
+    title: it.ru, val: valText, ideal: `Идеал: ${it.ideal_text}`, tierText, tierClass,
+  });
+  const k = Math.max(0.85, (fW || 700) / 420);
+  const vg = cv?.v2?.guides || {};
+  if (it.code === "H_BROW_LEN") {
+    if (vg.browTailImgA && vg.browTailImgB) {
+      pushLine(ov, vg.browTailImgA, vg.browTailImgB, "#86efac");
+      pushDot(ov, vg.browTailImgA, "#86efac"); pushDot(ov, vg.browTailImgB, "#86efac");
+    }
+    pushLine(ov, fP.zygA, fP.zygB, "#7dd3fc");
+    ov.legend.push({ label: "A", ru: "Охват бровей / скулы", val: valText, c: "#86efac" });
+  } else if (it.code === "H_IRIS_PFL") {
+    pushLine(ov, fP.innerA, fP.outerA, "#7dd3fc"); pushLine(ov, fP.innerB, fP.outerB, "#7dd3fc");
+    if (vg.rIrisA) pushCircle(ov, fP.pupilA, vg.rIrisA, "#fcd34d");
+    if (vg.rIrisB) pushCircle(ov, fP.pupilB, vg.rIrisB, "#fcd34d");
+    ov.legend.push({ label: "A", ru: "Длина глаза / диаметр радужки", val: valText, c: "#fcd34d" });
+  } else if (it.code === "H_DORSUM_W") {
+    if (vg.dorsumImgA && vg.dorsumImgB) pushLine(ov, vg.dorsumImgA, vg.dorsumImgB, "#86efac");
+    pushLine(ov, fP.innerA, fP.innerB, "#7dd3fc");
+    ov.legend.push({ label: "A", ru: "Ширина спинки / межглазье", val: valText, c: "#86efac" });
+  } else if (it.code === "H_RADIX_W") {
+    if (vg.radixImgA && vg.radixImgB) pushLine(ov, vg.radixImgA, vg.radixImgB, "#fda4af");
+    pushLine(ov, fP.innerA, fP.innerB, "#7dd3fc");
+    ov.legend.push({ label: "A", ru: "Ширина корня носа / межглазье", val: valText, c: "#fda4af" });
+  } else if (it.code === "H_CRANIAL_W") {
+    if (vg.cranImgA && vg.cranImgB) pushLine(ov, vg.cranImgA, vg.cranImgB, "#c4b5fd");
+    pushLine(ov, fP.zygA, fP.zygB, "#7dd3fc");
+    ov.legend.push({ label: "A", ru: "Ширина свода / скулы", val: valText, c: "#c4b5fd" });
+  }
+  return ov;
+}
+
 function buildPillarOverlay(viewKind, it, s, fP, cv, fW, fH, overlaysMap, norm, gender, mode) {
   const isAsian = norm === "asian";
   const idealRaw = viewKind === "misc"
-    ? (isAsian ? it.asian_ideal : it.euro_ideal)
-    : viewKind === "angularity" ? it.ideal
-    : (gender === "female" ? it.female_ideal : it.male_ideal);
-  const tierText = !s ? "—" : mode === "smooth" ? `${s.score100.toFixed(0)}%` : `Tier ${s.tier}`;
-  const tierClass = s ? `t${Math.min(7, s.tier)}` : "na";
-  const valText = s ? (s.valText || `${s.points >= 0 ? "+" : ""}${s.points.toFixed(1)} б.`) : "Не оценено";
+    ? (isAsian ? (it.asian_ideal || it.ideal) : (it.euro_ideal || it.ideal))
+    : viewKind === "angularity" ? (gender === "female" && it.female_ideal ? it.female_ideal : (it.male_ideal || it.ideal))
+    : (gender === "female" ? (it.female_ideal || it.ideal) : (it.male_ideal || it.ideal));
+  const tierText = !s ? "—" : mode === "smooth" ? `${s.score100.toFixed(0)}%` : fmtTierLabel(s.tier);
+  const tierClass = s ? tierBadgeClass(s.tier) : "na";
+  const valText = s ? (s.valText || (s.maxPoints === 96 ? `${s.score100.toFixed(0)} / 96` : `${s.points >= 0 ? "+" : ""}${s.points.toFixed(1)} б.`)) : "Не оценено";
 
   // Reuse exact frontal or profile ratio lines when a pillar item maps cleanly onto one
   const cloneFrom = (refKey, noteLabel) => {
@@ -265,28 +331,38 @@ function buildPillarOverlay(viewKind, it, s, fP, cv, fW, fH, overlaysMap, norm, 
   };
 
   if (viewKind === "angularity") {
-    if (it.id === 303 && overlaysMap["P:GONIAL"]) return cloneFrom("P:GONIAL", "Гониальный угол");
-    if (it.id === 303 && overlaysMap["F:JFA"]) return cloneFrom("F:JFA", "Угол нижней челюсти");
+    if ((it.id === 303 || it.code === "A2_GONION_SHARP") && overlaysMap["P:GONIAL"]) return cloneFrom("P:GONIAL", "Гониальный угол");
+    if ((it.id === 303 || it.code === "A2_GONION_SHARP") && overlaysMap["F:JFA"]) return cloneFrom("F:JFA", "Угол нижней челюсти");
     if (it.id === 304 && overlaysMap["P:CONVEXITY_G"]) return cloneFrom("P:CONVEXITY_G", "Выпуклость профиля");
     if (it.id === 304 && overlaysMap["P:MAXILLA_PROJ"]) return cloneFrom("P:MAXILLA_PROJ", "Проекция максиллы");
-    if (it.id === 305 && overlaysMap["P:RAMUS_MAND"]) return cloneFrom("P:RAMUS_MAND", "Рамус / тело челюсти");
-    if (it.id === 308 && overlaysMap["F:CTPR"]) return cloneFrom("F:CTPR", "Подбородок / фильтрум");
-    if (it.id === 309 && overlaysMap["P:SUBMENTAL"]) return cloneFrom("P:SUBMENTAL", "Шейно-подбородочный угол");
+    if ((it.id === 305 || it.code === "A2_MANDIBLE_PROFILE") && overlaysMap["P:RAMUS_MAND"]) return cloneFrom("P:RAMUS_MAND", "Рамус / тело челюсти");
+    if ((it.id === 308 || it.code === "A2_CHIN_ANG") && overlaysMap["F:CTPR"]) return cloneFrom("F:CTPR", "Подбородок / фильтрум");
+    if ((it.id === 309 || it.code === "A2_FAT_DIST") && overlaysMap["P:SUBMENTAL"]) return cloneFrom("P:SUBMENTAL", "Шейно-подбородочный угол");
   }
   if (viewKind === "dimorphism") {
-    if ((it.id === 401 || it.id === 503) && overlaysMap["F:BIGONIAL W"]) return cloneFrom("F:BIGONIAL W", "Ширина челюсти к скулам");
+    if ((it.id === 401 || it.id === 503 || it.code === "D2_JAW_ZYG") && overlaysMap["F:BIGONIAL W"]) return cloneFrom("F:BIGONIAL W", "Ширина челюсти к скулам");
     if ((it.id === 402 || it.id === 502) && overlaysMap["P:NASOFRONTAL"]) return cloneFrom("P:NASOFRONTAL", "Носолобный угол");
     if (it.id === 403 && overlaysMap["F:FWHR"]) return cloneFrom("F:FWHR", "FWHR");
     if (it.id === 504 && overlaysMap["F:TFWHR"]) return cloneFrom("F:TFWHR", "Полное FWHR");
     if (it.id === 404 && overlaysMap["F:ESR"]) return cloneFrom("F:ESR", "Межглазье");
     if (it.id === 406 && overlaysMap["F:MFR"]) return cloneFrom("F:MFR", "Пропорция средней трети");
+    if ((it.id === 407 || it.code === "D2_RAMUS") && overlaysMap["P:RAMUS_MAND"]) return cloneFrom("P:RAMUS_MAND", "Длина ветви и угол челюсти");
     if (it.id === 407 && overlaysMap["P:GONIAL"]) return cloneFrom("P:GONIAL", "Гониальный угол");
-    if (it.id === 408 && overlaysMap["F:BROW SETNESS"]) return cloneFrom("F:BROW SETNESS", "Посадка бровей");
-    if (it.id === 409 && overlaysMap["F:EAR"]) return cloneFrom("F:EAR", "Открытость глаз");
+    if ((it.id === 408 || it.code === "D2_BROW_COMPLEX") && overlaysMap["F:BROW SETNESS"]) return cloneFrom("F:BROW SETNESS", "Посадка бровей");
+    if (it.code === "D2_FRONTAL_BONE" && overlaysMap["F:BITEMPORAL W"]) return cloneFrom("F:BITEMPORAL W", "Ширина висков");
+    if (it.code === "D2_DORSUM_BASE" && overlaysMap["P:NASOLABIAL"]) return cloneFrom("P:NASOLABIAL", "Наклон основания носа");
+    if ((it.id === 409 || it.code === "D2_EYE_DIM") && overlaysMap["F:EAR"]) return cloneFrom("F:EAR", "Открытость глаз");
     if (it.id === 411 && overlaysMap["F:CTPR"]) return cloneFrom("F:CTPR", "Подбородок");
     if ((it.id === 413 || it.id === 507) && overlaysMap["F:CANTHAL TILT"]) return cloneFrom("F:CANTHAL TILT", "Кантальный наклон");
     if (it.id === 415 && overlaysMap["F:BROW TILT"]) return cloneFrom("F:BROW TILT", "Линия и наклон бровей");
     if (it.id === 505 && overlaysMap["F:BIGONIAL W"]) return cloneFrom("F:BIGONIAL W", "Сила нижней трети");
+  }
+  if (viewKind === "misc") {
+    if (it.code === "S_EYE_CT" && overlaysMap["F:CANTHAL TILT"]) return cloneFrom("F:CANTHAL TILT", "Симметрия наклона глаз");
+    if (it.code === "S_EYE_BT" && overlaysMap["F:BROW TILT"]) return cloneFrom("F:BROW TILT", "Симметрия бровей");
+    if (it.code === "S_EYE_MCA" && overlaysMap["F:MCA"]) return cloneFrom("F:MCA", "Симметрия внутреннего уголка");
+    if (it.code === "S_EYE_EAR" && overlaysMap["F:EAR"]) return cloneFrom("F:EAR", "Симметрия открытости глаз");
+    if (it.code === "M2_EARS" && overlaysMap["VP:H_EAR_H"]) return cloneFrom("VP:H_EAR_H", "Положение и наклон ушей");
   }
 
   if (!fP) return null;
@@ -323,23 +399,30 @@ function buildPillarOverlay(viewKind, it, s, fP, cv, fW, fH, overlaysMap, norm, 
       pushDot(ov, fP.noseTip, "#ffffff");
       ov.legend.push({ label: "A", ru: "Крылья носа", val: valText, c: "#fcd34d" });
       ov.legend.push({ label: "B", ru: "Внутренние уголки глаз", val: "", c: "#7dd3fc" });
+    } else if (it.code === "M2_SYM_DORSUM") {
+      drawMidline();
+      const vg = cv?.v2?.guides;
+      if (vg?.radixImgA && vg?.radixImgB) pushLine(ov, vg.radixImgA, vg.radixImgB, "#fcd34d");
+      if (vg?.dorsumImgA && vg?.dorsumImgB) pushLine(ov, vg.dorsumImgA, vg.dorsumImgB, "#86efac");
+      pushDot(ov, fP.nasion, "#ffffff"); pushDot(ov, fP.noseTip, "#ffffff");
+      ov.legend.push({ label: "A", ru: "Центровка спинки носа", val: valText, c: "#86efac" });
     } else if (it.id === 205) {
       drawMidline();
       pushLine(ov, fP.browHeadA, fP.browPeakA, "#fda4af"); pushLine(ov, fP.browHeadB, fP.browPeakB, "#fda4af");
       ov.legend.push({ label: "A", ru: "Симметрия бровей", val: valText, c: "#fda4af" });
-    } else if (it.id === 206 || it.id === 223 || it.id === 414 || it.id === 511) {
+    } else if (it.id === 206 || it.id === 223 || it.id === 414 || it.id === 511 || it.code === "M2_LIPS") {
       if (it.id === 206) drawMidline();
       pushLine(ov, fP.mouthA, fP.mouthB, "#fda4af");
       pushLine(ov, fP.lipTop, fP.lipBot, "#86efac");
       ov.legend.push({ label: "A", ru: "Ширина и объём губ", val: valText, c: "#fda4af" });
-    } else if (it.id === 207) {
+    } else if (it.id === 207 || it.code === "M2_PERIORBITAL") {
       const g = cv?.guides;
       pushLine(ov, fP.botA, { x: fP.pupilA.x, y: fP.botA.y + 18 * k }, "#fcd34d");
       pushLine(ov, fP.botB, { x: fP.pupilB.x, y: fP.botB.y + 18 * k }, "#fcd34d");
       if (g?.cheekLCtr) pushCircle(ov, g.cheekLCtr, 12 * k, "#86efac");
       if (g?.cheekRCtr) pushCircle(ov, g.cheekRCtr, 12 * k, "#86efac");
       ov.legend.push({ label: "A", ru: "Подглазная тень к щеке", val: valText, c: "#86efac" });
-    } else if (it.id === 211 || it.id === 213 || it.id === 214 || it.id === 236) {
+    } else if (it.id === 211 || it.id === 213 || it.id === 214 || it.id === 236 || it.code === "M2_LID_EXPOSURE" || it.code === "M2_SCLERA_LIMBAL") {
       pushLine(ov, fP.topA, fP.botA, "#86efac"); pushLine(ov, fP.topB, fP.botB, "#86efac");
       pushLine(ov, fP.innerA, fP.outerA, "#7dd3fc"); pushLine(ov, fP.innerB, fP.outerB, "#7dd3fc");
       pushCircle(ov, fP.pupilA, 10 * k, "#fcd34d"); pushCircle(ov, fP.pupilB, 10 * k, "#fcd34d");
@@ -362,13 +445,24 @@ function buildPillarOverlay(viewKind, it, s, fP, cv, fW, fH, overlaysMap, norm, 
     pushDot(ov, fP.menton, "#ffffff");
     ov.legend.push({ label: "A", ru: "Скулы и контур нижней челюсти", val: valText, c: "#fcd34d" });
   } else {
-    pushLine(ov, fP.templeA, fP.templeB, "#c4b5fd");
-    pushLine(ov, fP.zygA, fP.zygB, "#7dd3fc");
-    pushLine(ov, fP.gonA, fP.gonB, "#fcd34d");
-    pushLine(ov, fP.innerA, fP.outerA, "#86efac"); pushLine(ov, fP.innerB, fP.outerB, "#86efac");
-    pushLine(ov, fP.browMedA, fP.browPeakA, "#fda4af"); pushLine(ov, fP.browMedB, fP.browPeakB, "#fda4af");
-    if (fP.neckA && fP.neckB) pushLine(ov, fP.neckA, fP.neckB, "#ffffff");
-    ov.legend.push({ label: "A", ru: it.ru, val: valText, c: "#fcd34d" });
+    if (it.code === "D2_FACIAL_IDX") {
+      const pMid = { x: (fP.pupilA.x + fP.pupilB.x) / 2, y: (fP.pupilA.y + fP.pupilB.y) / 2 };
+      pushLine(ov, pMid, fP.menton, "#86efac");
+      pushLine(ov, fP.zygA, fP.zygB, "#7dd3fc");
+      ov.legend.push({ label: "A", ru: "Зрачки→подбородок / скулы", val: valText, c: "#86efac" });
+    } else if (it.code === "D2_NECK_ZYG") {
+      pushLine(ov, fP.zygA, fP.zygB, "#7dd3fc");
+      if (fP.neckA && fP.neckB) pushLine(ov, fP.neckA, fP.neckB, "#86efac");
+      ov.legend.push({ label: "A", ru: "Ширина шеи к скулам", val: valText, c: "#86efac" });
+    } else {
+      pushLine(ov, fP.templeA, fP.templeB, "#c4b5fd");
+      pushLine(ov, fP.zygA, fP.zygB, "#7dd3fc");
+      pushLine(ov, fP.gonA, fP.gonB, "#fcd34d");
+      pushLine(ov, fP.innerA, fP.outerA, "#86efac"); pushLine(ov, fP.innerB, fP.outerB, "#86efac");
+      pushLine(ov, fP.browMedA, fP.browPeakA, "#fda4af"); pushLine(ov, fP.browMedB, fP.browPeakB, "#fda4af");
+      if (fP.neckA && fP.neckB) pushLine(ov, fP.neckA, fP.neckB, "#ffffff");
+      ov.legend.push({ label: "A", ru: it.ru, val: valText, c: "#fcd34d" });
+    }
   }
   return ov;
 }
@@ -529,6 +623,160 @@ function renderPillarSection({
   </section>`;
 }
 
+function collectHighlightsV2({
+  frontV2, profileV2, featV2, angV2, dimoV2, sheet, profileSheet, v2Sheet, norm, gender,
+}) {
+  const positives = [];
+  const drags = [];
+
+  if (frontV2 && sheet) {
+    for (const r of sheet.ratios) {
+      const s = frontV2.perMetric[r.code];
+      const m = METRICS.find((x) => x.code === r.code);
+      if (!s || !m) continue;
+      const pct = s.score;
+      const item = {
+        ovKey: `F:${r.code}`, pillar: "Анфас", name: m.ru,
+        detail: `${fmtVal(s.value, r.unit)} (идеал ${fmtRange(tiersFor(r, norm)[1], r.unit)})`,
+        tier: s.tier, maxTier: 5,
+        priority: (100 - pct) * (s.weight || 0.02) * 10,
+        gainPriority: pct * (s.weight || 0.02) * 10,
+      };
+      if (s.tier <= 1.5) positives.push(item);
+      if (s.tier >= 4) drags.push(item);
+    }
+    for (const it of (v2Sheet?.harmony_supplement?.frontal_items || [])) {
+      const s = frontV2.suppScores?.[it.code];
+      if (!s) continue;
+      const item = {
+        ovKey: `VF:${it.code}`, pillar: "Анфас (v2)", name: it.ru,
+        detail: `${s.valText ? `${s.valText} · ` : ""}${s.score100.toFixed(0)} / 96`,
+        tier: s.tier, maxTier: 5,
+        priority: (100 - s.score100) * it.weight * 0.4,
+        gainPriority: s.score100 * it.weight * 0.4,
+      };
+      if (s.tier <= 1.5) positives.push(item);
+      if (s.tier >= 4) drags.push(item);
+    }
+  }
+
+  if (profileV2 && profileSheet) {
+    for (const r of profileSheet.metrics) {
+      const s = profileV2.perMetric[r.code];
+      if (!s) continue;
+      const item = {
+        ovKey: `P:${r.code}`, pillar: "Профиль", name: r.ru,
+        detail: `${fmtProfileVal(s, r)} (идеал ${fmtProfileIdeal(r, gender)})`,
+        tier: s.tier, maxTier: 5,
+        priority: (100 - s.score100) * (s.maxPoints / 10),
+        gainPriority: s.score100 * (s.maxPoints / 10),
+      };
+      if (s.tier <= 1.5) positives.push(item);
+      if (s.tier >= 4) drags.push(item);
+    }
+  }
+
+  const pushV2Pillar = (pillarName, prefix, key, scObj) => {
+    const pCfg = v2Sheet?.pillars?.[key];
+    if (!pCfg || !scObj) return;
+    const zMap = Object.fromEntries(pCfg.zones.map((z) => [z.key, z.budget]));
+    for (const it of pCfg.items) {
+      const s = scObj.perMetric[it.code];
+      if (!s) continue;
+      const w = (zMap[it.zone] || 0.2) * it.weight;
+      const item = {
+        ovKey: `${prefix}:${it.code}`, pillar: pillarName, name: it.ru,
+        detail: `${s.valText ? `${s.valText} · ` : ""}${s.score100.toFixed(0)} / 96${s.manual ? " (вручную)" : ""}`,
+        tier: s.tier, maxTier: 5,
+        priority: (100 - s.score100) * w * 10,
+        gainPriority: s.score100 * w * 10,
+      };
+      if (s.tier <= 1.5) positives.push(item);
+      if (s.tier >= 4) drags.push(item);
+    }
+  };
+
+  pushV2Pillar("Здоровье и обрамление", "M", "features", featV2);
+  pushV2Pillar("Рельеф и сухость", "A", "angularity", angV2);
+  pushV2Pillar("Диморфизм", "D", "dimorphism", dimoV2);
+
+  positives.sort((a, b) => b.gainPriority - a.gainPriority || a.tier - b.tier);
+  drags.sort((a, b) => b.priority - a.priority || b.tier - a.tier);
+  return { topPositives: positives.slice(0, 8), topDrags: drags.slice(0, 8) };
+}
+
+function renderV2PillarSection({
+  id, keyPrefix, title, subtitle, pillarKey, v2Sheet, sc, norm, gender, mode,
+  overlays, fP, cv, fW, fH, extraTopHtml = "",
+}) {
+  const pCfg = v2Sheet?.pillars?.[pillarKey];
+  if (!sc || !pCfg) return "";
+  const isAsian = norm === "asian";
+  const isF = gender === "female";
+
+  const zoneBars = pCfg.zones.map((z) => {
+    const zs = sc.zoneScores[z.key];
+    if (!zs) return "";
+    return `<div class="sub"><div class="sub-top"><span>${esc(z.ru)} · <small>бюджет ${Math.round(z.budget * 100)}% · ${zs.n}/${zs.of}</small></span><b>${zs.avg.toFixed(0)} / 100</b></div><div class="bar"><i style="width:${zs.avg.toFixed(1)}%"></i></div></div>`;
+  }).join("");
+
+  const rowsHtml = pCfg.zones.map((z) => {
+    const zItems = pCfg.items.filter((it) => it.zone === z.key && (!it.male_only || !isF));
+    if (!zItems.length) return "";
+    const zs = sc.zoneScores[z.key];
+    const rows = zItems.map((it) => {
+      const s = sc.perMetric[it.code];
+      const ovKey = `${keyPrefix}:${it.code}`;
+      const viewKind = pillarKey === "features" ? "misc" : pillarKey;
+      const ovObj = buildPillarOverlay(viewKind, it, s, fP, cv, fW, fH, overlays, norm, gender, mode);
+      if (ovObj) overlays[ovKey] = ovObj;
+      const canClick = !!overlays[ovKey];
+      const ideal = isF && it.female_ideal ? it.female_ideal : (it.male_ideal || it.ideal || "");
+      const note = isAsian && it.asian_note ? `<div class="note-blue">Ориентир Азия / ЦА: ${esc(it.asian_note)}</div>` : "";
+      if (!s) {
+        return `<div class="row na${canClick ? " clickable" : ""}"${canClick ? ` data-ov-key="${esc(ovKey)}"` : ""}>
+          <div>
+            <b>${esc(it.ru)}</b>
+            <div class="code">${Math.round(it.weight * 100)}% зоны · не оценено</div>
+            ${ideal ? `<div class="parts">Оптимум: ${esc(ideal)}</div>` : ""}
+            ${note}
+          </div>
+          <div class="val"><small>T1 = 96</small></div>
+          <span class="tier na">—</span>
+        </div>`;
+      }
+      const pos = Math.max(2, Math.min(98, 100 - s.score100)).toFixed(1);
+      const badge = mode === "smooth" ? `${s.score100.toFixed(0)}%` : fmtTierLabel(s.tier);
+      const ptsTxt = `${s.score100.toFixed(0)} / 96`;
+      return `<div class="row${canClick ? " clickable" : ""}"${canClick ? ` data-ov-key="${esc(ovKey)}"` : ""}>
+        <div>
+          <b>${esc(it.ru)}</b>
+          <div class="code">${Math.round(it.weight * 100)}% зоны · ${s.manual ? "вручную" : "авто"}</div>
+          ${ideal ? `<div class="parts">Оптимум: ${esc(ideal)}</div>` : ""}
+          ${note}
+        </div>
+        <div class="rwrap"><div class="rbar onesided"><i style="left:${pos}%"></i></div></div>
+        <div class="val"><b>${s.valText ? esc(s.valText) : ptsTxt}</b><small>${s.valText ? ptsTxt : ""}</small></div>
+        <span class="tier ${tierBadgeClass(s.tier)}">${esc(badge)}</span>
+      </div>`;
+    }).join("");
+    return `<div class="ghead"><h3>${esc(z.ru)} <span class="zbudget">Бюджет ${Math.round(z.budget * 100)}%</span></h3><span>${zs ? `${zs.n}/${zs.of} · ${zs.avg.toFixed(0)}/100` : `0/${zItems.length}`}</span></div>${rows}`;
+  }).join("");
+
+  return `<section class="card" id="${id}">
+    <div class="sec-head">
+      <div>
+        <h2>${esc(title)}</h2>
+        <div class="meta">${esc(subtitle)} · Оценено ${sc.ratedCount} из ${sc.applicableCount} · Покрытие ${Math.round(sc.coverage * 100)}%</div>
+      </div>
+      <div class="sec-badge"><b>${sc.total.toFixed(1)}</b><span>/ 100 (${sc.score10.toFixed(2)} / 10)</span></div>
+    </div>
+    ${extraTopHtml}
+    <div class="subs" style="margin:14px 0 6px">${zoneBars}</div>
+    ${rowsHtml}
+  </section>`;
+}
+
 export async function buildFullReportHtml(state) {
   if (!state) throw new Error("Не передано состояние window.__ayna");
 
@@ -537,12 +785,14 @@ export async function buildFullReportHtml(state) {
   const mode = state.mode || "tiers";
   const dimoVariant = state.dimoVariant || "rizza";
   const overallFormula = state.overallFormula || "rizza";
+  const useV2 = (state.scoringSystem || "v2") === "v2";
 
-  const [sheet, profileSheet, miscSheet, pillarsSheet] = await Promise.all([
+  const [sheet, profileSheet, miscSheet, pillarsSheet, v2Sheet] = await Promise.all([
     state.sheet ? Promise.resolve(state.sheet) : loadSheet(),
     state.profileSheet ? Promise.resolve(state.profileSheet) : loadProfileSheet(),
     state.miscSheet ? Promise.resolve(state.miscSheet) : loadMiscSheet(),
     state.pillarsSheet ? Promise.resolve(state.pillarsSheet) : loadPillarsSheet(),
+    state.v2Sheet ? Promise.resolve(state.v2Sheet) : loadAynaV2Sheet(),
   ]);
 
   const fSess = state.sessions?.frontal;
@@ -568,35 +818,65 @@ export async function buildFullReportHtml(state) {
   const pv = pRes?.values || null;
   const cv = state.miscCV || (fImg && fLandmarks && fP ? computeMiscCV(fImg, fLandmarks, fP, fRes, fPose) : null);
 
-  const frontScores = fv ? scoreAll(fv, sheet, mode, norm) : (fSess?.scores || null);
-  const profileScores = pv ? scoreProfileAll(pv, profileSheet, mode, gender, state.profileManualTiers || {}) : (pSess?.scores || null);
-  const miscScores = scoreMiscAll(cv, miscSheet, { norm, gender, mode, manualTiers: state.miscManualTiers || {} });
-  const angScores = scoreAngularityAll(cv, fv, pv, pillarsSheet, { mode, manualTiers: state.angManualTiers || {} });
-  const dimoScores = scoreDimorphismAll(cv, fv, pv, pillarsSheet, { gender, variant: dimoVariant, mode, manualTiers: state.dimoManualTiers || {} });
+  const earOk = !!(
+    pSess?.profileGuide?.placed?.has("earTop") || pSess?.profileGuide?.placed?.has("earBot")
+    || pSess?.touched?.has("earTop") || pSess?.touched?.has("earBot")
+    || (state.view === "profile" && (state.profileGuide?.placed?.has("earTop") || state.profileGuide?.placed?.has("earBot") || state.touched?.has("earTop") || state.touched?.has("earBot")))
+  );
+  const manualOv = state.overallManual || {};
+  const v2ManualTiers = state.v2ManualTiers || {};
+
+  // Classic v1 scores
+  const frontScoresV1 = fv ? scoreAll(fv, sheet, mode, norm) : (fSess?.scores && !fSess.scores.suppScores ? fSess.scores : null);
+  const profileScoresV1 = pv ? scoreProfileAll(pv, profileSheet, mode, gender, state.profileManualTiers || {}) : null;
+  const miscScoresV1 = scoreMiscAll(cv, miscSheet, { norm, gender, mode, manualTiers: state.miscManualTiers || {} });
+  const angScoresV1 = scoreAngularityAll(cv, fv, pv, pillarsSheet, { mode, manualTiers: state.angManualTiers || {} });
+  const dimoScoresV1 = scoreDimorphismAll(cv, fv, pv, pillarsSheet, { gender, variant: dimoVariant, mode, manualTiers: state.dimoManualTiers || {} });
   const altVariant = dimoVariant === "weighted" ? "rizza" : "weighted";
   const dimoAltScores = scoreDimorphismAll(cv, fv, pv, pillarsSheet, { gender, variant: altVariant, mode, manualTiers: state.dimoManualTiers || {} });
 
-  const front10 = frontScores ? frontScores.total / 10 : null;
-  const profile10 = profileScores ? profileScores.total / 10 : null;
-  const manualOv = state.overallManual || {};
-  const autoPillars = {
-    harmony: (front10 != null && profile10 != null) ? 0.6 * front10 + 0.4 * profile10 : (front10 ?? profile10 ?? null),
-    features: miscScores.ratedCount > 0 ? miscScores.score10 : null,
-    angularity: angScores.ratedCount > 0 ? angScores.score10 : null,
-    dimorphism: dimoScores.ratedCount > 0 ? dimoScores.score10 : null,
+  const f10V1 = frontScoresV1 ? frontScoresV1.total / 10 : null;
+  const p10V1 = profileScoresV1 ? profileScoresV1.total / 10 : null;
+  const autoPillarsV1 = {
+    harmony: (f10V1 != null && p10V1 != null) ? 0.6 * f10V1 + 0.4 * p10V1 : (f10V1 ?? p10V1 ?? null),
+    features: miscScoresV1.ratedCount > 0 ? miscScoresV1.score10 : null,
+    angularity: angScoresV1.ratedCount > 0 ? angScoresV1.score10 : null,
+    dimorphism: dimoScoresV1.ratedCount > 0 ? dimoScoresV1.score10 : null,
   };
-  const ovArgs = {
-    front10: manualOv.harmony != null ? manualOv.harmony : front10,
-    profile10: manualOv.harmony != null ? null : profile10,
-    features10: manualOv.features ?? autoPillars.features,
-    angularity10: manualOv.angularity ?? autoPillars.angularity,
-    dimorphism10: manualOv.dimorphism ?? autoPillars.dimorphism,
+  const ovArgsV1 = {
+    front10: manualOv.harmony != null ? manualOv.harmony : f10V1,
+    profile10: manualOv.harmony != null ? null : p10V1,
+    features10: manualOv.features ?? autoPillarsV1.features,
+    angularity10: manualOv.angularity ?? autoPillarsV1.angularity,
+    dimorphism10: manualOv.dimorphism ?? autoPillarsV1.dimorphism,
     gender,
     weightsConfig: pillarsSheet.overall_config,
   };
-  const ovRizza = scoreOverall({ ...ovArgs, formula: "rizza" });
-  const ovPower = scoreOverall({ ...ovArgs, formula: "power" });
-  const ov = overallFormula === "power" ? ovPower : ovRizza;
+  const ovRizza = scoreOverall({ ...ovArgsV1, formula: "rizza" });
+  const ovPower = scoreOverall({ ...ovArgsV1, formula: "power" });
+  const ovV1 = overallFormula === "power" ? ovPower : ovRizza;
+
+  // Ayna v2 hierarchical scores
+  const harmonyV2 = scoreHarmonyV2({
+    fv, pv, frontSheet: sheet, profileSheet, v2Sheet, cv, norm, gender, mode,
+    profileManualTiers: state.profileManualTiers || {}, v2ManualTiers, earPlaced: earOk,
+  });
+  const featV2 = scorePillarV2("features", { cv, fv, pv, v2Sheet, norm, gender, mode, v2ManualTiers, earPlaced: earOk });
+  const angV2 = scorePillarV2("angularity", { cv, fv, pv, v2Sheet, norm, gender, mode, v2ManualTiers, earPlaced: earOk });
+  const dimoV2 = scorePillarV2("dimorphism", { cv, fv, pv, v2Sheet, norm, gender, mode, v2ManualTiers, earPlaced: earOk });
+  const ovV2 = scoreOverallV2({
+    harmonyV2, dimoV2, angV2, featV2, v2Sheet, gender, manualOverrides: manualOv, hasProfile: !!pv,
+  });
+
+  const frontScores = useV2 ? harmonyV2.frontV2 : frontScoresV1;
+  const profileScores = useV2 ? harmonyV2.profileV2 : profileScoresV1;
+  const miscScores = useV2 ? featV2 : miscScoresV1;
+  const angScores = useV2 ? angV2 : angScoresV1;
+  const dimoScores = useV2 ? dimoV2 : dimoScoresV1;
+  const ov = useV2 ? ovV2 : ovV1;
+  const autoPillars = useV2 ? ovV2.autoScores : autoPillarsV1;
+  const front10 = frontScores ? frontScores.total / 10 : null;
+  const profile10 = profileScores ? profileScores.total / 10 : null;
 
   const arch = classifyArchetype({
     frontalValues: fv,
@@ -614,15 +894,21 @@ export async function buildFullReportHtml(state) {
 
   const overlays = {};
 
-  // Build Frontal 41 HTML & Overlays FIRST so Dimorphism/Angularity can reuse exact lines
+  // Build Frontal HTML & Overlays FIRST so pillars can reuse exact lines
   let frontalHtml = "";
   if (frontScores && fRes) {
-    const fBars = Object.keys(GROUP_RU).map((g) => {
+    const fGroupsMeta = useV2
+      ? { MIR: "Главные", RWHI: "Высокая важность", LIR: "Дополнительные", V2_SUPP: "Доп. пропорции (Ayna v2)" }
+      : GROUP_RU;
+    const fSubsMeta = useV2
+      ? { MIR: "40.5% балла", RWHI: "36% балла", LIR: "13.5% балла", V2_SUPP: "10% балла" }
+      : GROUP_SUB;
+    const fBars = Object.keys(fGroupsMeta).map((g) => {
       const gs = frontScores.groupScores[g];
       if (!gs) return "";
-      return `<div class="sub"><div class="sub-top"><span>${esc(GROUP_RU[g])} · <small>${esc(GROUP_SUB[g])} · ${gs.n}/${gs.of}</small></span><b>${gs.avg.toFixed(0)} / 100</b></div><div class="bar"><i style="width:${gs.avg.toFixed(1)}%"></i></div></div>`;
+      return `<div class="sub"><div class="sub-top"><span>${esc(fGroupsMeta[g])} · <small>${esc(fSubsMeta[g])} · ${gs.n}/${gs.of}</small></span><b>${gs.avg.toFixed(0)} / 100</b></div><div class="bar"><i style="width:${gs.avg.toFixed(1)}%"></i></div></div>`;
     }).join("");
-    const fGroups = Object.keys(GROUP_RU).map((g) => {
+    let fGroups = Object.keys(GROUP_RU).map((g) => {
       const gs = frontScores.groupScores[g];
       const rows = sheet.ratios.filter((r) => r.group === g).map((r) => {
         const m = METRICS.find((x) => x.code === r.code);
@@ -637,7 +923,7 @@ export async function buildFullReportHtml(state) {
         }
         const pos = rangePercent(s.value, r, norm).toFixed(1);
         const barCls = r.tier_mode === "one_sided_diff" ? "rbar onesided" : "rbar";
-        const badge = mode === "smooth" ? `${s.score.toFixed(0)} б.` : `Tier ${s.tier}`;
+        const badge = mode === "smooth" ? `${s.score.toFixed(0)} б.` : fmtTierLabel(s.tier);
         const pVals = (fRes.partVals[r.code] || []).map((v, idx) => {
           const pt = m.parts[idx];
           if (!pt || !Number.isFinite(v)) return "";
@@ -651,15 +937,41 @@ export async function buildFullReportHtml(state) {
           </div>
           <div class="rwrap"><div class="${barCls}"><i style="left:${pos}%"></i></div></div>
           <div class="val"><b>${esc(fmtVal(s.value, r.unit))}</b><small>идеал ${esc(ideal)}</small></div>
-          <span class="tier t${s.tier}">${esc(badge)}</span>
+          <span class="tier ${tierBadgeClass(s.tier)}">${esc(badge)}</span>
         </div>`;
       }).join("");
-      return `<div class="ghead"><h3>${esc(GROUP_RU[g])}</h3><span>${esc(GROUP_SUB[g])}${gs ? ` · ${gs.avg.toFixed(0)}/100` : ""}</span></div>${rows}`;
+      return `<div class="ghead"><h3>${esc(fGroupsMeta[g])}</h3><span>${esc(fSubsMeta[g])}${gs ? ` · ${gs.avg.toFixed(0)}/100` : ""}</span></div>${rows}`;
     }).join("");
-    const fCount = Object.values(frontScores.perMetric).filter(Boolean).length;
+
+    if (useV2) {
+      const suppItems = v2Sheet.harmony_supplement?.frontal_items || [];
+      const suppRows = suppItems.map((it) => {
+        const s = frontScores.suppScores?.[it.code];
+        const ovKey = `VF:${it.code}`;
+        const ovObj = buildV2SuppOverlay(it, s, "frontal", fP, pRes, cv, fW, fH, pW, gender, mode);
+        if (ovObj) overlays[ovKey] = ovObj;
+        const canClick = !!overlays[ovKey];
+        if (!s) {
+          return `<div class="row na${canClick ? " clickable" : ""}"${canClick ? ` data-ov-key="${esc(ovKey)}"` : ""}><div><b>${esc(it.ru)}</b><div class="code">${esc(it.code)} · не оценено</div></div><div class="val"><small>${esc(it.ideal_text)}</small></div><span class="tier na">—</span></div>`;
+        }
+        const pos = Math.max(2, Math.min(98, 100 - s.score100)).toFixed(1);
+        const badge = mode === "smooth" ? `${s.score100.toFixed(0)} б.` : fmtTierLabel(s.tier);
+        return `<div class="row${canClick ? " clickable" : ""}"${canClick ? ` data-ov-key="${esc(ovKey)}"` : ""}>
+          <div><b>${esc(it.ru)}</b><div class="code">${esc(it.code)} · ${s.manual ? "вручную" : "авто v2"}</div><div class="parts">${esc(it.t1)}</div></div>
+          <div class="rwrap"><div class="rbar onesided"><i style="left:${pos}%"></i></div></div>
+          <div class="val"><b>${esc(s.valText || `${s.score100.toFixed(0)} / 96`)}</b><small>идеал ${esc(it.ideal_text)}</small></div>
+          <span class="tier ${tierBadgeClass(s.tier)}">${esc(badge)}</span>
+        </div>`;
+      }).join("");
+      const sgs = frontScores.groupScores?.V2_SUPP;
+      fGroups += `<div class="ghead"><h3>Доп. пропорции (Ayna v2)</h3><span>10% балла${sgs ? ` · ${sgs.avg.toFixed(0)}/100` : ""}</span></div>${suppRows}`;
+    }
+
+    const fCount = frontScores.ratedCount ?? Object.values(frontScores.perMetric).filter(Boolean).length;
+    const fOf = frontScores.totalCount ?? sheet.ratios.length;
     frontalHtml = `<section class="card" id="sec-frontal">
       <div class="sec-head">
-        <div><h2>1. Гармония анфас (${fCount} из ${sheet.ratios.length})</h2><div class="meta">Норма: ${norm === "european" ? "Европа" : "Азия / ЦА"} · Режим: ${mode === "smooth" ? "Плавный балл" : "По тирам таблицы"}</div></div>
+        <div><h2>1. Гармония анфас (${fCount} из ${fOf})</h2><div class="meta">Норма: ${norm === "european" ? "Европа" : "Азия / ЦА"} · Режим: ${mode === "smooth" ? "Плавный балл" : "По тирам таблицы"}</div></div>
         <div class="sec-badge"><b>${frontScores.total.toFixed(1)}</b><span>/ 100 (${(frontScores.total / 10).toFixed(2)} / 10)</span></div>
       </div>
       <div class="subs" style="margin:14px 0 6px">${fBars}</div>
@@ -667,15 +979,21 @@ export async function buildFullReportHtml(state) {
     </section>`;
   }
 
-  // Build Profile 27 HTML & Overlays
+  // Build Profile HTML & Overlays
   let profileHtml = "";
   if (profileScores && pRes) {
-    const pBars = Object.keys(P_GROUP_RU).map((g) => {
+    const pGroupsMeta = useV2
+      ? { jaw: "Челюсть и шея", nose: "Нос и губы", brow: "Лоб, глаза и профиль", V2_EAR: "Посадка и ось уха (Ayna v2)" }
+      : P_GROUP_RU;
+    const pSubsMeta = useV2
+      ? { jaw: "33.7%", nose: "30.8%", brow: "29.5%", V2_EAR: "6%" }
+      : P_GROUP_SUB;
+    const pBars = Object.keys(pGroupsMeta).map((g) => {
       const gs = profileScores.groupScores[g];
       if (!gs) return "";
-      return `<div class="sub"><div class="sub-top"><span>${esc(P_GROUP_RU[g])} · <small>${gs.n}/${gs.of}</small></span><b>${gs.avg.toFixed(0)} / 100</b></div><div class="bar"><i style="width:${gs.avg.toFixed(1)}%"></i></div></div>`;
+      return `<div class="sub"><div class="sub-top"><span>${esc(pGroupsMeta[g])} · <small>${gs.n}/${gs.of}</small></span><b>${gs.avg.toFixed(0)} / 100</b></div><div class="bar"><i style="width:${gs.avg.toFixed(1)}%"></i></div></div>`;
     }).join("");
-    const pGroups = Object.keys(P_GROUP_RU).map((g) => {
+    let pGroups = Object.keys(P_GROUP_RU).map((g) => {
       const gs = profileScores.groupScores[g];
       const rows = profileSheet.metrics.filter((r) => r.group === g).map((r) => {
         const m = PROFILE_METRICS.find((x) => x.code === r.code);
@@ -690,7 +1008,7 @@ export async function buildFullReportHtml(state) {
         }
         const pos = profileRangePercent(s, r, gender).toFixed(1);
         const barCls = r.tier_mode === "two_sided" ? "rbar" : "rbar onesided";
-        const badge = mode === "smooth" ? `${s.score100.toFixed(0)}%` : `Tier ${s.tier}`;
+        const badge = mode === "smooth" ? `${s.score100.toFixed(0)}%` : fmtTierLabel(s.tier);
         const pVals = (pRes.partVals[r.code] || []).map((v, idx) => {
           const pt = m.parts[idx];
           return `${esc(pt.label)} ${esc(pt.ru)}: ${esc(profilePartText(pt, v))}`;
@@ -705,16 +1023,42 @@ export async function buildFullReportHtml(state) {
           </div>
           <div class="rwrap"><div class="${barCls}"><i style="left:${pos}%"></i></div></div>
           <div class="val"><b>${esc(fmtProfileVal(s, r))}</b><small>идеал ${esc(ideal)}</small></div>
-          <span class="tier t${s.tier}">${esc(badge)}</span>
+          <span class="tier ${tierBadgeClass(s.tier)}">${esc(badge)}</span>
         </div>`;
       }).join("");
-      return `<div class="ghead"><h3>${esc(P_GROUP_RU[g])}</h3><span>${esc(P_GROUP_SUB[g])}${gs ? ` · ${gs.avg.toFixed(0)}/100` : ""}</span></div>${rows}`;
+      return `<div class="ghead"><h3>${esc(pGroupsMeta[g])}</h3><span>${esc(pSubsMeta[g])}${gs ? ` · ${gs.avg.toFixed(0)}/100` : ""}</span></div>${rows}`;
     }).join("");
-    const pCount = Object.values(profileScores.perMetric).filter(Boolean).length;
+
+    if (useV2) {
+      const earItems = v2Sheet.harmony_supplement?.profile_items || [];
+      const earRows = earItems.map((it) => {
+        const s = profileScores.suppScores?.[it.code];
+        const ovKey = `VP:${it.code}`;
+        const ovObj = buildV2SuppOverlay(it, s, "profile", fP, pRes, cv, fW, fH, pW, gender, mode);
+        if (ovObj) overlays[ovKey] = ovObj;
+        const canClick = !!overlays[ovKey];
+        if (!s) {
+          return `<div class="row na${canClick ? " clickable" : ""}"${canClick ? ` data-ov-key="${esc(ovKey)}"` : ""}><div><b>${esc(it.ru)}</b><div class="code">${esc(it.code)} · не размечено</div></div><div class="val"><small>${esc(it.ideal_text)}</small></div><span class="tier na">—</span></div>`;
+        }
+        const pos = Math.max(2, Math.min(98, 100 - s.score100)).toFixed(1);
+        const badge = mode === "smooth" ? `${s.score100.toFixed(0)}%` : fmtTierLabel(s.tier);
+        return `<div class="row${canClick ? " clickable" : ""}"${canClick ? ` data-ov-key="${esc(ovKey)}"` : ""}>
+          <div><b>${esc(it.ru)}</b><div class="code">${esc(it.code)} · ухо (Ayna v2)</div><div class="parts">${esc(it.t1)}</div></div>
+          <div class="rwrap"><div class="rbar onesided"><i style="left:${pos}%"></i></div></div>
+          <div class="val"><b>${esc(s.valText || `${s.score100.toFixed(0)} / 96`)}</b><small>идеал ${esc(it.ideal_text)}</small></div>
+          <span class="tier ${tierBadgeClass(s.tier)}">${esc(badge)}</span>
+        </div>`;
+      }).join("");
+      const egs = profileScores.groupScores?.V2_EAR;
+      pGroups += `<div class="ghead"><h3>Посадка и ось уха (Ayna v2)</h3><span>6% профиля${egs ? ` · ${egs.avg.toFixed(0)}/100` : ""}</span></div>${earRows}`;
+    }
+
+    const pCount = profileScores.ratedCount ?? Object.values(profileScores.perMetric).filter(Boolean).length;
+    const pOf = profileScores.totalCount ?? profileSheet.metrics.length;
     const pDeg = Number.isFinite(pRes.appliedDeg) ? pRes.appliedDeg : 0;
     profileHtml = `<section class="card" id="sec-profile">
       <div class="sec-head">
-        <div><h2>2. Боковой профиль (${pCount} из ${profileSheet.metrics.length})</h2><div class="meta">Европейские нормы (${gender === "female" ? "жен." : "муж."}) · Выравнивание ${pAlign === "fh" ? "FH" : "NHP"} (${pDeg >= 0 ? "+" : ""}${pDeg.toFixed(1)}°) · Сумма ${profileScores.earnedSum.toFixed(1)} / ${profileScores.maxSum.toFixed(0)}</div></div>
+        <div><h2>2. Боковой профиль (${pCount} из ${pOf})</h2><div class="meta">Европейские нормы (${gender === "female" ? "жен." : "муж."}) · Выравнивание ${pAlign === "fh" ? "FH" : "NHP"} (${pDeg >= 0 ? "+" : ""}${pDeg.toFixed(1)}°)</div></div>
         <div class="sec-badge"><b>${profileScores.total.toFixed(1)}</b><span>/ 100 (${(profileScores.total / 10).toFixed(2)} / 10)</span></div>
       </div>
       <div class="subs" style="margin:14px 0 6px">${pBars}</div>
@@ -722,36 +1066,59 @@ export async function buildFullReportHtml(state) {
     </section>`;
   }
 
-  const miscHtml = renderPillarSection({
-    id: "sec-misc", keyPrefix: "M",
-    title: "3. Misc / Черты и палитра",
-    subtitle: `${norm === "asian" ? "Азия / ЦА (единые штрафы)" : "Европа"} · ${gender === "female" ? "жен." : "муж."}`,
-    items: miscSheet.items, sc: miscScores, groupNames: MISC_GROUP_RU,
-    norm, gender, mode, viewKind: "misc", overlays, fP, cv, fW, fH,
-  });
+  const miscHtml = useV2
+    ? renderV2PillarSection({
+        id: "sec-misc", keyPrefix: "M",
+        title: "3. Здоровье, мягкие ткани и обрамление (Ayna v2)",
+        subtitle: `${norm === "asian" ? "Азия / ЦА (единые штрафы)" : "Европа"} · ${gender === "female" ? "жен." : "муж."}`,
+        pillarKey: "features", v2Sheet, sc: miscScores, norm, gender, mode, overlays, fP, cv, fW, fH,
+      })
+    : renderPillarSection({
+        id: "sec-misc", keyPrefix: "M",
+        title: "3. Misc / Черты и палитра",
+        subtitle: `${norm === "asian" ? "Азия / ЦА (единые штрафы)" : "Европа"} · ${gender === "female" ? "жен." : "муж."}`,
+        items: miscSheet.items, sc: miscScores, groupNames: MISC_GROUP_RU,
+        norm, gender, mode, viewKind: "misc", overlays, fP, cv, fW, fH,
+      });
 
-  const angHtml = renderPillarSection({
-    id: "sec-angularity", keyPrefix: "A",
-    title: "4. Angularity / Рельеф",
-    subtitle: `${norm === "asian" ? "Азия / ЦА (единые штрафы)" : "Европа"}`,
-    items: angItems, sc: angScores, groupNames: ANG_GROUP_RU,
-    norm, gender, mode, viewKind: "angularity", overlays, fP, cv, fW, fH,
-  });
+  const angHtml = useV2
+    ? renderV2PillarSection({
+        id: "sec-angularity", keyPrefix: "A",
+        title: "4. Рельеф и лицевая сухость (Ayna v2)",
+        subtitle: `${norm === "asian" ? "Азия / ЦА (единые штрафы)" : "Европа"} · ${gender === "female" ? "жен." : "муж."}`,
+        pillarKey: "angularity", v2Sheet, sc: angScores, norm, gender, mode, overlays, fP, cv, fW, fH,
+      })
+    : renderPillarSection({
+        id: "sec-angularity", keyPrefix: "A",
+        title: "4. Angularity / Рельеф",
+        subtitle: `${norm === "asian" ? "Азия / ЦА (единые штрафы)" : "Европа"}`,
+        items: angItems, sc: angScores, groupNames: ANG_GROUP_RU,
+        norm, gender, mode, viewKind: "angularity", overlays, fP, cv, fW, fH,
+      });
 
-  const dimoAltNote = `<div class="w ok" style="background:#f8fafc;color:#3f3f46;border:1px solid #e4e4e7">Альтернативная модель диморфизма (${altVariant === "weighted" ? "Взвешенная · 11" : "Rizza · 15"}): <b>${dimoAltScores.score10.toFixed(2)} / 10</b> (${dimoAltScores.total.toFixed(1)} / 100, оценено ${dimoAltScores.ratedCount}).</div>`;
-  const dimoHtml = renderPillarSection({
-    id: "sec-dimorphism", keyPrefix: "D",
-    title: `5. Dimorphism (${dimoVariant === "weighted" ? "Взвешенная · 11" : "Rizza · 15"})`,
-    subtitle: `${gender === "female" ? "жен." : "муж."} · ${norm === "asian" ? "Азия / ЦА (единые штрафы)" : "Европа"}`,
-    items: dimoItems, sc: dimoScores, groupNames: DIM_GROUP_RU,
-    norm, gender, mode, viewKind: "dimorphism", overlays, fP, cv, fW, fH,
-    extraTopHtml: `<div class="warns" style="margin-top:10px">${dimoAltNote}</div>`,
-  });
+  const dimoAltNote = `<div class="w ok" style="background:#f8fafc;color:#3f3f46;border:1px solid #e4e4e7">Альтернативная модель диморфизма (${altVariant === "weighted" ? "Взвешенная · 11" : "Классика · 15"}): <b>${dimoAltScores.score10.toFixed(2)} / 10</b> (${dimoAltScores.total.toFixed(1)} / 100, оценено ${dimoAltScores.ratedCount}).</div>`;
+  const dimoHtml = useV2
+    ? renderV2PillarSection({
+        id: "sec-dimorphism", keyPrefix: "D",
+        title: "5. Половой диморфизм (Ayna v2)",
+        subtitle: `${gender === "female" ? "жен." : "муж."} · ${norm === "asian" ? "Азия / ЦА (единые штрафы)" : "Европа"} · 5 ортогональных зон`,
+        pillarKey: "dimorphism", v2Sheet, sc: dimoScores, norm, gender, mode, overlays, fP, cv, fW, fH,
+      })
+    : renderPillarSection({
+        id: "sec-dimorphism", keyPrefix: "D",
+        title: `5. Dimorphism (${dimoVariant === "weighted" ? "Взвешенная · 11" : "Классика · 15"})`,
+        subtitle: `${gender === "female" ? "жен." : "муж."} · ${norm === "asian" ? "Азия / ЦА (единые штрафы)" : "Европа"}`,
+        items: dimoItems, sc: dimoScores, groupNames: DIM_GROUP_RU,
+        norm, gender, mode, viewKind: "dimorphism", overlays, fP, cv, fW, fH,
+        extraTopHtml: `<div class="warns" style="margin-top:10px">${dimoAltNote}</div>`,
+      });
 
-  const { topPositives, topDrags } = collectHighlights({
-    frontScores, profileScores, miscScores, angScores, dimoScores,
-    sheet, profileSheet, miscSheet, angItems, dimoItems, norm, gender,
-  });
+  const { topPositives, topDrags } = useV2
+    ? collectHighlightsV2({ frontV2: frontScores, profileV2: profileScores, featV2, angV2, dimoV2, sheet, profileSheet, v2Sheet, norm, gender })
+    : collectHighlights({
+        frontScores, profileScores, miscScores, angScores, dimoScores,
+        sheet, profileSheet, miscSheet, angItems, dimoItems, norm, gender,
+      });
 
   const now = new Date();
   const dateStr = now.toISOString().slice(0, 10);
@@ -765,19 +1132,23 @@ export async function buildFullReportHtml(state) {
   const hasAnyPhoto = !!(fPhoto || pPhoto);
   const initPhoto = photosPayload.frontal || photosPayload.profile || null;
 
-  const pNames = {
-    harmony: "Harmony (Гармония)",
-    features: "Misc / Features (Черты)",
-    angularity: "Angularity (Рельеф)",
-    dimorphism: "Dimorphism (Диморфизм)",
-  };
-  const pSubLine = {
+  const pNames = useV2
+    ? { harmony: "Harmony (Пропорции)", dimorphism: "Dimorphism (Диморфизм)", angularity: "Angularity (Рельеф и сухость)", features: "Health & Framing (Здоровье)" }
+    : { harmony: "Harmony (Гармония)", features: "Misc / Features (Черты)", angularity: "Angularity (Рельеф)", dimorphism: "Dimorphism (Диморфизм)" };
+  const pSubLine = useV2 ? {
+    harmony: front10 != null && profile10 != null
+      ? `60% Анфас (${front10.toFixed(2)}) + 40% Профиль (${profile10.toFixed(2)}) · покрытие ${Math.round(harmonyV2.coverage * 100)}%`
+      : front10 != null ? `Только Анфас (${front10.toFixed(2)})` : profile10 != null ? `Только Профиль (${profile10.toFixed(2)})` : "Нет фото",
+    features: `${featV2.ratedCount} из ${featV2.applicableCount} замерено (покрытие ${Math.round(featV2.coverage * 100)}%)`,
+    angularity: `${angV2.ratedCount} из ${angV2.applicableCount} замерено (покрытие ${Math.round(angV2.coverage * 100)}%)`,
+    dimorphism: `5 зон · ${dimoV2.ratedCount} из ${dimoV2.applicableCount} замерено (покрытие ${Math.round(dimoV2.coverage * 100)}%)`,
+  } : {
     harmony: front10 != null && profile10 != null
       ? `60% Анфас (${front10.toFixed(2)}) + 40% Профиль (${profile10.toFixed(2)})`
       : front10 != null ? `Только Анфас (${front10.toFixed(2)})` : profile10 != null ? `Только Профиль (${profile10.toFixed(2)})` : "Нет фото",
     features: `${miscScores.ratedCount} из 47 замерено (${miscScores.autoCount} авто + ${miscScores.manualRatedCount} вручную)`,
     angularity: `${angScores.ratedCount} из 10 замерено (${angScores.autoCount} авто + ${angScores.manualRatedCount} вручную)`,
-    dimorphism: `${dimoVariant === "weighted" ? "Взвешенная · 11" : "Rizza · 15"} · оценено ${dimoScores.ratedCount}`,
+    dimorphism: `${dimoVariant === "weighted" ? "Взвешенная · 11" : "Классика · 15"} · оценено ${dimoScores.ratedCount}`,
   };
 
   const ovBarsHtml = Object.entries(ov.weights).map(([k, w]) => {
@@ -800,21 +1171,42 @@ export async function buildFullReportHtml(state) {
         <div class="parts">Вес ${(w * 100).toFixed(0)}% · вклад в итог ${contrib != null ? contrib.toFixed(2) : "—"}</div>
       </div>
       <div class="rwrap"><div class="rbar onesided"><i style="left:${val != null ? (100 - val * 10).toFixed(1) : 50}%"></i></div></div>
-      <div class="val"><b>${val != null ? val.toFixed(2) : "—"}</b><small>${imp != null ? `+${imp.toFixed(2)} при 10` : ""}</small></div>
+      <div class="val"><b>${val != null ? val.toFixed(2) : "—"}</b><small>${imp != null ? `+${imp.toFixed(2)} до потолка` : ""}</small></div>
       <span class="tier ${val >= 7 ? "t1" : val >= 5 ? "t3" : val != null ? "t4" : "na"}">${val != null ? `${(val * 10).toFixed(0)}%` : "—"}</span>
     </div>`;
   }).join("");
 
-  const formulaCompHtml = `<div class="formula-grid">
+  const v2BadgesHtml = useV2 ? `
+    <div class="ov-badges">
+      <span class="conf-pill${ovV2.isPreliminary ? " prelim" : ""}">${ovV2.isPreliminary ? `Уверенность: ${ovV2.confidencePct}% · Предварительная оценка` : `Уверенность: ${ovV2.confidencePct}% · Полный расчёт`}</span>
+      ${ovV2.pslBand ? `<span class="psl-pill">${esc(ovV2.pslBand.label)} · ${esc(ovV2.pslBand.psl)} PSL · ${esc(ovV2.pslBand.rarity)}</span>` : ""}
+    </div>
+    ${ovV2.activeFailos.length
+      ? `<div class="failo-box"><b>Ограничитель критических провалов (−${Math.round(ovV2.failoPenalty * 100)}% к итогу):</b> ${ovV2.activeFailos.map((r) => `${esc(r.ru)} (−${Math.round(r.penalty * 100)}%)`).join(" · ")}</div>`
+      : `<div class="failo-box clean"><b>Ограничитель провалов: 0%</b> — критических стоп-факторов среди оценённых пунктов не отмечено.</div>`}
+  ` : "";
+
+  const formulaCompHtml = useV2 ? `<div class="formula-grid">
+    <div class="fbox on">
+      <div class="ftitle">Ayna v2 (Научная анти-оверрейт)</div>
+      <div class="fval">${ovV2.total10.toFixed(2)} / 10</div>
+      <div class="fsub">База ${ovV2.base10.toFixed(2)} · шкала тиров 96/82/68/50/28/8 · фиксированные бюджеты зон</div>
+    </div>
+    <div class="fbox">
+      <div class="ftitle">Классика v1 (Сравнение)</div>
+      <div class="fval">${ovV1.total10.toFixed(2)} / 10</div>
+      <div class="fsub">${overallFormula === "power" ? "Power Mean (v1)" : `Базовое среднее ${ovRizza.weightedScore.toFixed(2)} · штраф −${ovRizza.imbalancePenalty.toFixed(2)}`}</div>
+    </div>
+  </div>` : `<div class="formula-grid">
     <div class="fbox${overallFormula === "rizza" ? " on" : ""}">
-      <div class="ftitle">Rizza (со штрафом за разброс)</div>
+      <div class="ftitle">Классика v1 (штраф за разброс)</div>
       <div class="fval">${ovRizza.total10.toFixed(2)} / 10</div>
       <div class="fsub">Базовое среднее ${ovRizza.weightedScore.toFixed(2)} · отклонение ${ovRizza.weightedDeviation.toFixed(2)}${ovRizza.imbalancePenalty > 0 ? ` · штраф −${ovRizza.imbalancePenalty.toFixed(2)}` : " · без штрафа"}</div>
     </div>
     <div class="fbox${overallFormula === "power" ? " on" : ""}">
-      <div class="ftitle">Power Mean (мягкий штраф за провал)</div>
+      <div class="ftitle">Power Mean (v1)</div>
       <div class="fval">${ovPower.total10.toFixed(2)} / 10</div>
-      <div class="fsub">Монотонно усиливает вес отстающего пиллара без скачка порога</div>
+      <div class="fsub">Сравнение с Ayna v2: <b>${ovV2.total10.toFixed(2)} / 10</b></div>
     </div>
   </div>`;
 
@@ -826,7 +1218,7 @@ export async function buildFullReportHtml(state) {
           <b>${esc(it.name)}</b>
           <div class="code">${esc(it.pillar)} · ${esc(it.detail)}</div>
         </div>
-        <span class="tier t${Math.min(7, it.tier)}">Tier ${it.tier}/${it.maxTier}</span>
+        <span class="tier ${tierBadgeClass(it.tier)}">${fmtTierLabel(it.tier)}/${it.maxTier}</span>
       </div>`;
     }).join("")
     : `<div class="meta">${esc(emptyMsg)}</div>`;
@@ -887,9 +1279,9 @@ export async function buildFullReportHtml(state) {
     ["#sec-insight", "Колоринг и архетип"],
     frontScores ? ["#sec-frontal", `Анфас (${frontScores.total.toFixed(1)})`] : null,
     profileScores ? ["#sec-profile", `Профиль (${profileScores.total.toFixed(1)})`] : null,
-    ["#sec-misc", `Misc (${miscScores.total.toFixed(1)})`],
-    ["#sec-angularity", `Angularity (${angScores.total.toFixed(1)})`],
-    ["#sec-dimorphism", `Dimorphism (${dimoScores.total.toFixed(1)})`],
+    ["#sec-misc", `${useV2 ? "Здоровье и обрамление" : "Misc"} (${miscScores.total.toFixed(1)})`],
+    ["#sec-angularity", `${useV2 ? "Рельеф и сухость" : "Angularity"} (${angScores.total.toFixed(1)})`],
+    ["#sec-dimorphism", `${useV2 ? "Диморфизм" : "Dimorphism"} (${dimoScores.total.toFixed(1)})`],
   ].filter(Boolean).map(([href, label]) => `<a href="${href}">${esc(label)}</a>`).join("");
 
   const gateWarns = [
@@ -1140,7 +1532,15 @@ export async function buildFullReportHtml(state) {
     .val{text-align:right;font-variant-numeric:tabular-nums}
     .val small{display:block;font-size:12px;color:var(--muted)}
     .tier{min-width:72px;text-align:center;font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;color:#fff}
-    .tier.t1{background:var(--t1)}.tier.t2{background:var(--t2)}.tier.t3{background:var(--t3)}.tier.t4{background:var(--t4)}.tier.t5,.tier.t6,.tier.t7{background:var(--t5)}.tier.na{background:#f4f4f5;color:var(--muted);border:1px dashed #d4d4d8}
+    .tier.t1{background:var(--t1)}.tier.t1_5{background:#1e824c}.tier.t2{background:var(--t2)}.tier.t3{background:var(--t3)}.tier.t4{background:var(--t4)}.tier.t5,.tier.t6,.tier.t7{background:var(--t5)}.tier.na{background:#f4f4f5;color:var(--muted);border:1px dashed #d4d4d8}
+    .ov-badges{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+    .conf-pill,.psl-pill{display:inline-flex;align-items:center;padding:5px 11px;border-radius:999px;font-size:12px;font-weight:600}
+    .conf-pill{background:#f0fdf4;color:#166534;border:1px solid #bbf7d0}
+    .conf-pill.prelim{background:#fff7ed;color:#9a3412;border:1px solid #fed7aa}
+    .psl-pill{background:#f4f4f5;color:var(--ink);border:1px solid var(--line)}
+    .failo-box{margin-top:10px;padding:11px 14px;border-radius:12px;background:#fef2f2;border:1px solid #fecaca;color:#991b1b;font-size:12.5px}
+    .failo-box.clean{background:#f0fdf4;border-color:#bbf7d0;color:#166534}
+    .zbudget{font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;background:#f4f4f5;color:#52525b;margin-left:6px}
     .hl-cols,.in-cols{display:grid;grid-template-columns:1fr 1fr;gap:16px;margin-top:14px}
     .hl-box,.in-box{padding:14px 16px;border-radius:14px;background:#fafafa;border:1px solid var(--line);display:grid;gap:6px;align-content:start}
     .hl-box h3,.in-box h4{margin:0 0 4px;font-size:14px}
@@ -1186,13 +1586,14 @@ export async function buildFullReportHtml(state) {
           <div class="score-box">
             <div class="ring">
               <svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" stroke="#f4f4f5" stroke-width="8" fill="none"/><circle cx="60" cy="60" r="52" stroke="#18181b" stroke-width="8" fill="none" stroke-linecap="round" stroke-dasharray="326.7" stroke-dashoffset="${dash}"/></svg>
-              <div class="v"><div><div class="num">${ov.total10.toFixed(2)}</div><div class="of">из 10</div></div></div>
+              <div class="v"><div><div class="num">${ov.total10.toFixed(2)}</div><div class="of">${useV2 ? "Ayna v2 · 10" : "из 10"}</div></div></div>
             </div>
             <div class="subs">${ovBarsHtml}</div>
           </div>
+          ${v2BadgesHtml}
           ${formulaCompHtml}
           ${gateWarns.length ? `<div class="warns">${gateWarns.map((w) => `<div class="w">${esc(w)}</div>`).join("")}</div>` : `<div class="warns"><div class="w ok">Сводный отчёт сформирован с учётом всех размеченных точек и ручных оценок; неразмеченные ручные пункты честно исключены из знаменателя.</div></div>`}
-          <div class="ghead" style="margin-top:16px"><h3>Разбивка по 4 пилларам</h3><span>Активная формула: ${overallFormula === "power" ? "Power Mean" : "Rizza"}</span></div>
+          <div class="ghead" style="margin-top:16px"><h3>Разбивка по 4 пилларам</h3><span>${useV2 ? "Модель: Ayna v2 (единые штрафы)" : `Активная формула: ${overallFormula === "power" ? "Power Mean" : "Классика v1"}`}</span></div>
           ${ovRowsHtml}
         </section>
 

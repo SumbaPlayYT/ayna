@@ -33,6 +33,9 @@ export const PROFILE_POINTS = [
   { key: "pogonion",     ru: "Погонион (перед подбородка)", hint: "Самая передняя выступающая точка подбородка",                                      rx: 0.716, ry: 0.754 },
   { key: "cervical",     ru: "Шейно-подбородочный угол",    hint: "Точка перехода нижней поверхности подбородка в шею",                               rx: 0.518, ry: 0.788 },
   { key: "neckFront",    ru: "Передняя линия шеи",          hint: "Точка ниже по переднему контуру шеи",                                              rx: 0.498, ry: 0.902 },
+  // Ear (for Ayna v2 Ear Height & Ear Inclination)
+  { key: "earTop",       ru: "Верх уха (хеликс)",           hint: "Самая верхняя точка завитка ушной раковины",                                        rx: 0.305, ry: 0.395 },
+  { key: "earBot",       ru: "Мочка уха (низ)",             hint: "Самая нижняя точка свободного края мочки уха",                                     rx: 0.335, ry: 0.605 },
 ];
 
 export const PROFILE_POINT_RU = Object.fromEntries(PROFILE_POINTS.map((p) => [p.key, p.ru]));
@@ -501,6 +504,19 @@ export function computeProfileAll(P, alignOpts = { mode: "fh", tiltDeg: 0 }) {
   values.MAXILLA_PROJ = maxH / maxV;
 
   values.FACIAL_DEPTH = dist(Q.tragus, Q.subnasale) / Math.max(1e-6, dist(Q.nasion, Q.sublabiale));
+
+  if (Q.earTop && Q.earBot) {
+    const midfaceH = Math.max(1, Math.abs(Q.subnasale.y - Q.glabella.y));
+    values.EAR_HEIGHT = (((Math.abs(Q.earTop.y - Q.glabella.y) + Math.abs(Q.earBot.y - Q.subnasale.y)) / 2) / midfaceH) * 100;
+    const dx = (Q.earTop.x - Q.earBot.x) * dir;
+    const dy = Math.max(1, Q.earBot.y - Q.earTop.y);
+    values.EAR_INCLINATION = (Math.atan2(dx, dy) * 180) / Math.PI;
+    partVals.H_EAR_H = [Math.abs(Q.earTop.y - Q.glabella.y), Math.abs(Q.earBot.y - Q.subnasale.y)];
+    partVals.H_EAR_INC = [values.EAR_INCLINATION];
+  } else {
+    values.EAR_HEIGHT = null;
+    values.EAR_INCLINATION = null;
+  }
 
   for (const m of PROFILE_METRICS) {
     if (m.na) { partVals[m.code] = []; continue; }
