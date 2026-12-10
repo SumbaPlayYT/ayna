@@ -2801,8 +2801,8 @@ function exportReportHtml() {
     .rbar.onesided{background:linear-gradient(90deg,rgba(95,154,136,.5) 0%,#5f9a88 6%,#7fa88e 32%,#d7a675 64%,#d98b8b 92%,rgba(217,139,139,.35) 100%)}
     .rbar i{position:absolute;top:50%;transform:translate(-50%,-50%);width:14px;height:8px;border-radius:999px;background:#fff;border:1.5px solid #3f3f46}
     .val{text-align:right;font-variant-numeric:tabular-nums} .val small{display:block;font-size:12px;color:var(--soft)}
-    .tier{min-width:70px;text-align:center;font-family:"Times New Roman",Times,serif;font-size:16px;font-weight:400;color:#18181b;white-space:nowrap}
-    .tier.na{color:var(--soft)}
+    .tier{min-width:70px;text-align:center;font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;color:#fff}
+    .tier.t1{background:var(--t1)}.tier.t1_5{background:#1e824c}.tier.t2{background:var(--t2)}.tier.t3{background:var(--t3)}.tier.t4{background:var(--t4)}.tier.t5,.tier.t6,.tier.t7{background:var(--t5)}.tier.na{background:#f4f4f5;color:var(--soft)}
     @media(max-width:720px){.top,.score-box{grid-template-columns:1fr}.row{grid-template-columns:1fr auto auto}.rwrap{grid-column:1/-1;order:4}}
     @media print{body{background:#fff;padding:0}.card{box-shadow:none}}
   </style>
