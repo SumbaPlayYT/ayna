@@ -1531,8 +1531,8 @@ export async function buildFullReportHtml(state) {
     .rbar i{position:absolute;top:50%;transform:translate(-50%,-50%);width:14px;height:8px;border-radius:999px;background:#fff;border:1.5px solid #3f3f46}
     .val{text-align:right;font-variant-numeric:tabular-nums}
     .val small{display:block;font-size:12px;color:var(--muted)}
-    .tier{min-width:72px;text-align:center;font-size:12px;font-weight:600;padding:4px 10px;border-radius:999px;color:#fff}
-    .tier.t1{background:var(--t1)}.tier.t1_5{background:#1e824c}.tier.t2{background:var(--t2)}.tier.t3{background:var(--t3)}.tier.t4{background:var(--t4)}.tier.t5,.tier.t6,.tier.t7{background:var(--t5)}.tier.na{background:#f4f4f5;color:var(--muted);border:1px dashed #d4d4d8}
+    .tier{min-width:72px;text-align:center;font-family:"Times New Roman",Times,serif;font-size:16px;font-weight:400;color:#18181b;white-space:nowrap}
+    .tier.na{color:var(--muted)}
     .ov-badges{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
     .conf-pill,.psl-pill{display:inline-flex;align-items:center;padding:5px 11px;border-radius:999px;font-size:12px;font-weight:600}
     .conf-pill{background:#f0fdf4;color:#166534;border:1px solid #bbf7d0}
