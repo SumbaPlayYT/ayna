@@ -1124,7 +1124,32 @@ function dragify(h, key) {
 
 // ---------- drawing ----------
 let K = 1; // canvas px per css px
+
+// Video style (only while a video is being made): thin white lines, no dimming, and instead of
+// label pills just small numbers, like short-form face-analysis edits.
+const isVideoStyle = () => !!state.videoStyle;
+const vcol = (c) => (isVideoStyle() ? "rgba(255,255,255,.9)" : c);
+function dimPhoto(a) {
+  if (isVideoStyle()) return;
+  ctx.fillStyle = `rgba(10,10,14,${a})`;
+  ctx.fillRect(0, 0, state.W, state.H);
+}
+function videoLabel(text, x, y) {
+  // "A", "B 7.6°", "∠89.8°" -> only the number part; bare letters are dropped.
+  const num = String(text).replace(/^[A-D∠]\s*/, "").trim();
+  if (!num || !/\d/.test(num)) return;
+  const k = K;
+  ctx.save();
+  ctx.font = `500 ${9 * k}px Manrope, sans-serif`;
+  ctx.fillStyle = "rgba(255,255,255,.92)";
+  ctx.textAlign = "center"; ctx.textBaseline = "middle";
+  ctx.shadowColor = "rgba(0,0,0,.6)"; ctx.shadowBlur = 3 * k;
+  ctx.fillText(num, Math.max(10 * k, Math.min(state.W - 10 * k, x)), Math.max(8 * k, Math.min(state.H - 8 * k, y)));
+  ctx.restore();
+}
+
 function pill(text, x, y, color) {
+  if (isVideoStyle()) return videoLabel(text, x, y);
   const k = K;
   ctx.font = `600 ${11 * k}px Manrope, sans-serif`;
   const w = ctx.measureText(text).width + 10 * k, h = 17 * k;
@@ -1137,10 +1162,10 @@ function pill(text, x, y, color) {
   ctx.fillText(text, x, y + 0.5 * k);
 }
 
-function dot(p, color) { ctx.fillStyle = color; ctx.beginPath(); ctx.arc(p.x, p.y, 1.6 * K, 0, 7); ctx.fill(); }
+function dot(p, color) { ctx.fillStyle = vcol(color); ctx.beginPath(); ctx.arc(p.x, p.y, (isVideoStyle() ? 1.2 : 1.6) * K, 0, 7); ctx.fill(); }
 
 function line(p, q, color, dash) {
-  ctx.strokeStyle = color; ctx.lineWidth = 1.2 * K; ctx.setLineDash(dash ? [4 * K, 4 * K] : []);
+  ctx.strokeStyle = vcol(color); ctx.lineWidth = (isVideoStyle() ? 0.9 : 1.2) * K; ctx.setLineDash(dash ? [4 * K, 4 * K] : []);
   ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(q.x, q.y); ctx.stroke(); ctx.setLineDash([]);
 }
 
@@ -1153,7 +1178,7 @@ function drawAngleArc(v, a, b, color, text) {
   let start = a1, end = a2;
   if (((end - start + 2 * Math.PI) % (2 * Math.PI)) > Math.PI) [start, end] = [end, start];
   const r = 26 * k;
-  ctx.strokeStyle = color; ctx.lineWidth = 1.4 * k; ctx.beginPath(); ctx.arc(v.x, v.y, r, start, end); ctx.stroke();
+  ctx.strokeStyle = vcol(color); ctx.lineWidth = 1.4 * k; ctx.beginPath(); ctx.arc(v.x, v.y, r, start, end); ctx.stroke();
   const midA = start + (((end - start + 2 * Math.PI) % (2 * Math.PI)) / 2);
   pill(text, v.x + Math.cos(midA) * (r + 22 * k), v.y + Math.sin(midA) * (r + 22 * k), color);
 }
@@ -1163,7 +1188,7 @@ function drawProfile() {
   const res = state.result || {};
   const { Q, unrot, dir } = res;
   if (state.overlay === "mesh") {
-    ctx.fillStyle = "rgba(10,10,14,.14)"; ctx.fillRect(0, 0, W, H);
+    dimPhoto(.14);
     line(state.P.fhPorion, state.P.fhOrbitale, "rgba(125,211,252,.75)", true);
     if (Q?.gonionApex) {
       const uApex = unrot(Q.gonionApex);
@@ -1179,7 +1204,7 @@ function drawProfile() {
   }
 
   if (state.active === "H_EAR_H" && Q?.earTop && Q?.earBot) {
-    ctx.fillStyle = "rgba(10,10,14,.18)"; ctx.fillRect(0, 0, W, H);
+    dimPhoto(.18);
     const spanX = Math.max(80 * k, Math.abs(Q.glabella.x - Q.earTop.x) * 1.15);
     line(unrot({ x: Q.earTop.x - dir * 18 * k, y: Q.glabella.y }), unrot({ x: Q.earTop.x + dir * spanX, y: Q.glabella.y }), "rgba(125,211,252,.6)", true);
     line(unrot({ x: Q.earBot.x - dir * 18 * k, y: Q.subnasale.y }), unrot({ x: Q.earBot.x + dir * spanX, y: Q.subnasale.y }), "rgba(252,211,77,.6)", true);
@@ -1190,7 +1215,7 @@ function drawProfile() {
     return;
   }
   if (state.active === "H_EAR_INC" && Q?.earTop && Q?.earBot) {
-    ctx.fillStyle = "rgba(10,10,14,.18)"; ctx.fillRect(0, 0, W, H);
+    dimPhoto(.18);
     const eTop = Q.earTop, eBot = Q.earBot;
     const vRef = { x: eBot.x, y: eTop.y };
     line(unrot(eBot), unrot(vRef), "rgba(255,255,255,.65)", true);
@@ -1203,7 +1228,7 @@ function drawProfile() {
   if (!m || m.na) return;
   if (!Q?.fhPorion || !Q?.fhOrbitale) return;
   const vals = res.partVals[m.code];
-  ctx.fillStyle = "rgba(10,10,14,.18)"; ctx.fillRect(0, 0, W, H);
+  dimPhoto(.18);
   // Active leveled horizon reference line across the face.
   const hY = state.profileAlign === "fh" ? Q.fhPorion.y : Q.fhPorion.y;
   const span = Math.max(W * 0.35, Math.abs(Q.pronasale.x - Q.fhPorion.x) * 1.15);
@@ -1250,7 +1275,7 @@ function drawPillarOverlay() {
     for (const l of state.landmarks) { ctx.beginPath(); ctx.arc(l.x * W, l.y * H, 1.1 * k, 0, 7); ctx.fill(); }
     return;
   }
-  ctx.fillStyle = "rgba(10,10,14,.18)"; ctx.fillRect(0, 0, W, H);
+  dimPhoto(.18);
   if (state.view === "misc") {
     const midX = (P.pupilA.x + P.pupilB.x) / 2;
     const act = state.active;
@@ -1282,7 +1307,7 @@ function drawPillarOverlay() {
     const g = state.miscCV?.guides;
     if (g) {
       for (const pt of [g.cheekLCtr, g.cheekRCtr, g.fCenter, g.lipCenter].filter(Boolean)) {
-        ctx.strokeStyle = "#86efac"; ctx.lineWidth = 1.4 * k;
+        ctx.strokeStyle = vcol("#86efac"); ctx.lineWidth = 1.4 * k;
         ctx.beginPath(); ctx.arc(pt.x, pt.y, 12 * k, 0, 7); ctx.stroke();
       }
     }
@@ -1349,7 +1374,7 @@ function draw() {
   if (state.active?.startsWith("H_") && state.P) {
     const P = state.P;
     const vg = state.miscCV?.v2?.guides || {};
-    ctx.fillStyle = "rgba(10,10,14,.18)"; ctx.fillRect(0, 0, W, H);
+    dimPhoto(.18);
     if (state.active === "H_BROW_LEN") {
       if (vg.browTailImgA && vg.browTailImgB) {
         line(vg.browTailImgA, vg.browTailImgB, "#86efac");
@@ -1360,7 +1385,7 @@ function draw() {
       line(P.innerA, P.outerA, "#7dd3fc"); line(P.innerB, P.outerB, "#7dd3fc");
       for (const [pt, rad] of [[P.pupilA, vg.rIrisA], [P.pupilB, vg.rIrisB]]) {
         if (pt && rad) {
-          ctx.strokeStyle = "#fcd34d"; ctx.lineWidth = 1.3 * k;
+          ctx.strokeStyle = vcol("#fcd34d"); ctx.lineWidth = 1.3 * k;
           ctx.beginPath(); ctx.arc(pt.x, pt.y, rad, 0, 7); ctx.stroke();
         }
       }
@@ -1394,7 +1419,7 @@ function draw() {
   const vals = state.result.partVals[m.code];
   const sideSeen = {}, sharedRulers = [];
   // Dim the photo slightly so the lines read clearly.
-  ctx.fillStyle = "rgba(10,10,14,.18)"; ctx.fillRect(0, 0, W, H);
+  dimPhoto(.18);
   m.parts.forEach((part, pi) => {
     const color = COLORS[part.label] || "#fff";
     const sk = part.kind === "v" ? [part.a, part.b].find(isSideKey) : null;
@@ -1453,7 +1478,7 @@ function draw() {
       let start = a1, end = a2;
       if (((end - start + 2 * Math.PI) % (2 * Math.PI)) > Math.PI) [start, end] = [end, start];
       const r = 26 * k;
-      ctx.strokeStyle = color; ctx.lineWidth = 1.4 * k; ctx.beginPath(); ctx.arc(g.v.x, g.v.y, r, start, end); ctx.stroke();
+      ctx.strokeStyle = vcol(color); ctx.lineWidth = 1.4 * k; ctx.beginPath(); ctx.arc(g.v.x, g.v.y, r, start, end); ctx.stroke();
       const midA = start + (((end - start + 2 * Math.PI) % (2 * Math.PI)) / 2);
       pill(`${part.label} ${vals[pi].toFixed(1)}°`, g.v.x + Math.cos(midA) * (r + 22 * k), g.v.y + Math.sin(midA) * (r + 22 * k), color);
     }
@@ -2960,6 +2985,7 @@ function openVideoDialog() {
 async function runVideoExport(sections, signal, report) {
   const origView = state.view, origActive = state.active, origOverlay = state.overlay;
   state.overlay = "lines";
+  state.videoStyle = true; // thin white lines and bare numbers while the video is made
   // Pre-pass: which metrics each section shows, so the counter and the progress bar are honest.
   const plan = [];
   for (const v of sections) {
@@ -2969,7 +2995,7 @@ async function runVideoExport(sections, signal, report) {
     if (codes.length) plan.push({ view: v, title: $("#an-title").textContent, codes });
   }
   const total = plan.reduce((s, p) => s + p.codes.length, 0);
-  if (!total) throw new Error("Нет замеров для видео: сначала загрузи фото.");
+  if (!total) { state.videoStyle = false; throw new Error("Нет замеров для видео: сначала загрузи фото."); }
   const secPerMetric = state.videoSpeed || 0.5;
   let done = 0;
   let verb = "Создаю видео";
@@ -3035,6 +3061,7 @@ async function runVideoExport(sections, signal, report) {
       },
     });
   } finally {
+    state.videoStyle = false;
     // Back to where the user was.
     if (state.view !== origView) await switchAnalysisView(origView);
     state.overlay = origOverlay;
