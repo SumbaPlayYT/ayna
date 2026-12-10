@@ -140,7 +140,9 @@ export const VIDEO_TIMING = { fade: 0.18, caption: 0.25, intro: 1.4, outro: 2.4 
 
 // MP4 container writer, loaded from the same CDN as MediaPipe only when a video is generated.
 const MUXER_URL = "https://cdn.jsdelivr.net/npm/mp4-muxer@5/+esm";
-const AVC_CODECS = ["avc1.640028", "avc1.4d0028", "avc1.420028"];
+// Baseline first: it has no B-frames, so chunks come out in presentation order. Firefox encodes
+// Main/High with B-frames and hands chunks out of order, which an MP4 needs as decode-time data.
+const AVC_CODECS = ["avc1.42002a", "avc1.420028", "avc1.4d0028", "avc1.640028"];
 
 /** True when the browser can generate the video faster than real time (WebCodecs). */
 export function canGenerateFast() {
