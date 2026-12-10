@@ -2,6 +2,24 @@
 // Frontal codes are already abbreviations (ESR, FWHR, CTPR…); ratios written "A : B" become "A/B".
 
 const ABBR = {
+  // Frontal: names as they are usually written in face-analysis edits
+  "BIGONIAL W": "BIG",
+  "BITEMPORAL W": "BIT",
+  MTNR: "MOUTH TO NOSE",
+  "MW : IPD": "MOUTH TO IPD",
+  "MW : BIGONIAL W": "MOUTH TO JAW",
+  "MW : CW": "CHIN WIDTH",
+  "BROW SPACING": "BROW SPACE",
+  "PFL : BIZYGO": "PFL",
+  "LL : UL": "UPPER TO LOWER LIP",
+  FHWHR: "UPPER THIRD HW",
+  "ICD (CONJUNCTIVA)": "ICD",
+  "IAA : JFA": "DEVIATION",
+  "EME ANGLE": "EME",
+  "CANTHAL TILT": "CT",
+  "BROW TILT": "BT",
+  "BITW : BIGW": "BIT/BIG",
+
   // Side profile
   GONIAL: "GA",
   NASOFRONTAL: "NFA",

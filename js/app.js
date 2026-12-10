@@ -2853,8 +2853,9 @@ $("#resume").addEventListener("click", () => {
 });
 
 // ---------- video export: every measurement on the face with its tier ----------
-const VIDEO_SPEEDS = [{ sec: 0.8, ru: "Быстро" }, { sec: 1.2, ru: "Обычно" }, { sec: 2, ru: "Медленно" }];
-state.videoSpeed = 1.2;
+const VIDEO_SPEEDS = [{ sec: 0.5, ru: "Быстро" }, { sec: 0.9, ru: "Обычно" }, { sec: 1.5, ru: "Медленно" }];
+state.videoSpeed = 0.5;
+const VIDEO_SECTION_EN = { frontal: "FRONTAL PROFILE", profile: "SIDE PROFILE", misc: "FEATURES", angularity: "ANGULARITY", dimorphism: "DIMORPHISM" };
 const VIDEO_SECTIONS = ["frontal", "profile", "misc", "angularity", "dimorphism"];
 
 function videoSectionsAvailable() {
@@ -2969,7 +2970,7 @@ async function runVideoExport(sections, signal, report) {
   }
   const total = plan.reduce((s, p) => s + p.codes.length, 0);
   if (!total) throw new Error("Нет замеров для видео: сначала загрузи фото.");
-  const secPerMetric = state.videoSpeed || 1.2;
+  const secPerMetric = state.videoSpeed || 0.5;
   let done = 0;
   let verb = "Создаю видео";
   report(`${verb}… 0 / ${total}`, 0);
@@ -3002,11 +3003,13 @@ async function runVideoExport(sections, signal, report) {
           report(`${verb}… 0 / ${total} (≈ ${Math.ceil((total * secPerMetric + 4) / 60)} мин)`, 0);
         }
       },
+      // Title lines appear one by one, as in short-form face-analysis edits.
       intro: {
         image: introImg,
-        kicker: "Разбор лица",
-        title: plan.length > 1 ? "Все замеры по очереди" : plan[0].title,
-        lines: [`${total} замеров · значение и тир каждого`, plan.map((p) => p.title).join(" · ")],
+        lines: [
+          { text: plan.length > 1 ? "FULL PROFILE" : (VIDEO_SECTION_EN[plan[0].view] || "FACE"), k: 1 },
+          { text: "FACIAL ANALYSIS", k: 1.35 },
+        ],
       },
       outro: () => {
         try {
@@ -3014,10 +3017,16 @@ async function runVideoExport(sections, signal, report) {
           const isV2 = state.scoringSystem === "v2" && sum.v2?.ovV2;
           const ov = isV2 ? sum.v2.ovV2 : sum.ovV1;
           if (!ov || !Number.isFinite(ov.total10)) return null;
-          const lines = [];
-          if (isV2 && ov.pslBand) lines.push(`Уровень: ${ov.pslBand.label}`);
-          if (isV2 && Number.isFinite(ov.confidencePct)) lines.push(`Уверенность ${Math.round(ov.confidencePct)}%${ov.isPreliminary ? " · предварительная оценка" : ""}`);
-          return { image: introImg, kicker: "Итог", big: ov.total10.toFixed(2), title: "из 10", lines };
+          // Pillar scores line by line, then OVERALL bigger and the level in brackets.
+          const p10 = isV2 ? ov.rawScores : sum.autoPillars;
+          const fmt = (x) => (Number.isFinite(x) ? String(Math.round(x * 100) / 100) : null);
+          const lines = [["HARMONY", p10?.harmony], ["MISC", p10?.features], ["DIMO", p10?.dimorphism], ["ANG", p10?.angularity]]
+            .filter(([, v]) => fmt(v) != null)
+            .map(([k, v]) => ({ text: `${k}: ${fmt(v)}`, k: 0.9 }));
+          lines.push({ text: `OVERALL: ${ov.total10.toFixed(3)}`, k: 1.35 });
+          const lvl = isV2 ? (ov.pslBand?.label || "").match(/\(([A-Z]+)\)/)?.[1] : null;
+          if (lvl) lines.push({ text: `(${lvl})`, k: 0.9 });
+          return { image: introImg, lines };
         } catch (e) { console.error(e); return null; }
       },
       onProgress: () => {

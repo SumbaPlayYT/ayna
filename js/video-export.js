@@ -63,64 +63,76 @@ function composeFrame(img) {
   return { canvas: cv, rect: { x: 0, y: 0, w: OUT_W, h: OUT_H } };
 }
 
-const FONT = `"Inter", "Segoe UI", system-ui, -apple-system, sans-serif`;
+// Captions look like short-form face-analysis edits: condensed bold caps (Bebas Neue), white,
+// centred at the top, "ESR: 45.3 T1". Bebas Neue comes from Google Fonts (linked in index.html).
+const CAP_FONT = `"Bebas Neue", "Oswald", Impact, "Arial Narrow", sans-serif`;
 
-// No panel, no badge: one neat line of plain text over the bottom of the photo itself.
-// "ABBR: score Tier N" in Times New Roman, with a soft shadow so it reads on any photo.
-function drawCaption(c, f, rect) {
-  const line = [`${f.name}:`, f.score, f.tier].filter(Boolean).join(" ");
-  c.save();
-  c.font = `400 58px "Times New Roman", Times, serif`;
+/** Make sure the caption font is loaded before drawing on a canvas (canvas never waits for fonts). */
+export async function ensureVideoFont() {
+  try {
+    if (!document.querySelector('link[href*="Bebas+Neue"]')) {
+      const l = document.createElement("link");
+      l.rel = "stylesheet";
+      l.href = "https://fonts.googleapis.com/css2?family=Bebas+Neue&display=swap";
+      document.head.appendChild(l);
+    }
+    await Promise.race([document.fonts.load('400 64px "Bebas Neue"'), new Promise((r) => setTimeout(r, 4000))]);
+  } catch {}
+}
+
+const capPx = (k = 1) => Math.round(OUT_W * 0.058 * k);
+const shortTier = (t) => String(t || "").replace(/^Tier\s*/i, "T");
+
+function capStyle(c, px) {
+  c.font = `400 ${px}px ${CAP_FONT}`;
   c.fillStyle = "#fff";
   c.textAlign = "center";
   c.textBaseline = "alphabetic";
-  c.shadowColor = "rgba(0,0,0,.7)";
-  c.shadowBlur = 14;
-  c.shadowOffsetY = 2;
-  const lines = wrapLines(c, line, Math.min(OUT_W, rect.w) - 120, 3);
-  const lh = 68;
-  const bottom = rect.y + rect.h - 42;
-  lines.forEach((ln, i) => c.fillText(ln, OUT_W / 2, bottom - (lines.length - 1 - i) * lh));
-  c.restore();
+  c.shadowColor = "rgba(0,0,0,.75)";
+  c.shadowBlur = Math.round(px * 0.18);
+  c.shadowOffsetX = 0;
+  c.shadowOffsetY = Math.max(1, Math.round(px * 0.04));
 }
 
-function drawCard(c, card) {
-  c.fillStyle = "#09090b";
-  c.fillRect(0, 0, OUT_W, OUT_H);
-  if (card.image) {
-    c.save(); c.globalAlpha = 0.35; c.drawImage(composeFrame(card.image).canvas, 0, 0); c.restore();
-  }
-  const g = c.createLinearGradient(0, 0, 0, OUT_H);
-  g.addColorStop(0, "rgba(9,9,11,.2)");
-  g.addColorStop(0.55, "rgba(9,9,11,.85)");
-  g.addColorStop(1, "#09090b");
-  c.fillStyle = g; c.fillRect(0, 0, OUT_W, OUT_H);
+// One line at the top centre: "ABBR: score T1". Wraps to a second line if very long.
+function drawCaption(c, f) {
+  const px = capPx();
+  const line = [`${f.name}:`, f.score, shortTier(f.tier)].filter(Boolean).join(" ").toUpperCase();
   c.save();
-  c.textAlign = "center";
-  let y = Math.round(OUT_H * 0.42);
-  if (card.kicker) {
-    c.font = `600 38px ${FONT}`; c.fillStyle = "rgba(255,255,255,.6)";
-    c.fillText(card.kicker.toUpperCase(), OUT_W / 2, y); y += 130;
-  }
-  if (card.big) {
-    c.font = `800 190px ${FONT}`; c.fillStyle = "#fff";
-    c.fillText(card.big, OUT_W / 2, y + 60); y += 160;
-  }
-  if (card.title) {
-    c.font = `700 64px ${FONT}`; c.fillStyle = "#fff";
-    for (const ln of wrapLines(c, card.title, OUT_W - 140, 2)) { c.fillText(ln, OUT_W / 2, y); y += 76; }
-  }
-  if (card.lines) {
-    c.font = `500 38px ${FONT}`; c.fillStyle = "rgba(255,255,255,.75)";
-    y += 20;
-    for (const t of card.lines) { for (const ln of wrapLines(c, t, OUT_W - 140, 2)) { c.fillText(ln, OUT_W / 2, y); y += 54; } }
-  }
+  capStyle(c, px);
+  const lines = wrapLines(c, line, OUT_W * 0.86, 2);
+  const top = Math.round(OUT_H * 0.11);
+  lines.forEach((ln, i) => c.fillText(ln, OUT_W / 2, top + i * px * 1.02));
   c.restore();
 }
 
-// Transitions between measurements (seconds).
-// No transitions: hard cuts between cards and measurements.
-export const VIDEO_TIMING = { intro: 1.4, outro: 2.4 };
+/**
+ * A text stack over a photo, as in the intro and the final score: `lines` = [{ text, k }] where k
+ * scales the size. Only the first `upto` lines are shown, so lines can appear one by one.
+ * at: "top" (score) or "middle" (title).
+ */
+function drawStack(c, photo, lines, upto, at = "top", dim = 0.18) {
+  if (photo) c.drawImage(photo, 0, 0);
+  else { c.fillStyle = "#09090b"; c.fillRect(0, 0, OUT_W, OUT_H); }
+  if (dim) { c.fillStyle = `rgba(0,0,0,${dim})`; c.fillRect(0, 0, OUT_W, OUT_H); }
+  const rows = lines.map((l) => ({ ...l, px: capPx(l.k || 1) }));
+  // Each row moves down by its own height (baseline = top of row + its size), so a bigger row
+  // never runs into the one above it.
+  const total = rows.reduce((a, r) => a + r.px * 1.02, 0);
+  let y = at === "top" ? Math.round(OUT_H * 0.11 - rows[0].px) : Math.round(OUT_H * 0.62 - total / 2);
+  c.save();
+  rows.forEach((r, i) => {
+    y += r.px * 1.02;
+    if (i < upto) {
+      capStyle(c, r.px);
+      c.fillText(String(r.text).toUpperCase(), OUT_W / 2, y);
+    }
+  });
+  c.restore();
+}
+
+// Hard cuts only. Intro / outro lines appear one by one every `step` seconds, then hold.
+export const VIDEO_TIMING = { introStep: 0.6, introHold: 1.0, outroStep: 0.45, outroHold: 2.5 };
 
 // MP4 container writer, loaded from the same CDN as MediaPipe only when a video is generated.
 const MUXER_URL = "https://cdn.jsdelivr.net/npm/mp4-muxer@5/+esm";
@@ -322,7 +334,8 @@ function makeRecorderSink(cv) {
  * @param {{cancelled:boolean}} [o.signal]
  * @returns {Promise<{blob: Blob, ext: string} | null>}
  */
-export async function recordMeasurementsVideo({ frames, intro, outro, perMetric = 1.2, onStart, onProgress, signal }) {
+export async function recordMeasurementsVideo({ frames, intro, outro, perMetric = 0.5, onStart, onProgress, signal }) {
+  await ensureVideoFont();
   // The first measurement decides the frame size (the photo's own proportions).
   const it = frames()[Symbol.asyncIterator]();
   const first = await it.next();
@@ -353,13 +366,19 @@ export async function recordMeasurementsVideo({ frames, intro, outro, perMetric 
   try {
     // The first measurement's picture is copied now, before the intro, so nothing can change it.
     let pending = { f: first.value, cur: composeFrame(first.value.image) };
-    if (intro) await hold(T.intro, () => drawCard(c, intro));
+    if (intro?.lines?.length) {
+      const bg = intro.image ? composeFrame(intro.image).canvas : null;
+      for (let k = 1; k <= intro.lines.length; k++) {
+        const last = k === intro.lines.length;
+        await hold(last ? T.introStep + T.introHold : T.introStep, () => drawStack(c, bg, intro.lines, k, "middle", 0.25));
+      }
+    }
 
     while (pending && !signal?.cancelled) {
       const { f, cur } = pending;
       await hold(perMetric, () => {
         c.drawImage(cur.canvas, 0, 0);
-        drawCaption(c, f, cur.rect);
+        drawCaption(c, f);
       });
       onProgress?.();
       const nx = await it.next();
@@ -368,7 +387,13 @@ export async function recordMeasurementsVideo({ frames, intro, outro, perMetric 
 
     if (!signal?.cancelled && outro) {
       const card = outro();
-      if (card) await hold(T.outro, () => drawCard(c, card));
+      if (card?.lines?.length) {
+        const bg = card.image ? composeFrame(card.image).canvas : null;
+        for (let k = 1; k <= card.lines.length; k++) {
+          const last = k === card.lines.length;
+          await hold(last ? T.outroStep + T.outroHold : T.outroStep, () => drawStack(c, bg, card.lines, k, "top", 0.25));
+        }
+      }
     }
     ok = !signal?.cancelled;
   } finally {
