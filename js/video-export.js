@@ -175,13 +175,50 @@ function rgbaToI420Bt709(src, dst, w, h) {
   }
 }
 
+// Split an H.264 Annex B byte stream (00 00 01 / 00 00 00 01 start codes) into NAL units.
+function splitAnnexB(u8) {
+  const nals = [];
+  const n = u8.length;
+  let i = 0, start = -1;
+  while (i < n) {
+    if (i + 2 < n && u8[i] === 0 && u8[i + 1] === 0 && u8[i + 2] === 1) {
+      if (start >= 0) {
+        let end = i;
+        while (end > start && u8[end - 1] === 0) end--;
+        if (end > start) nals.push(u8.subarray(start, end));
+      }
+      i += 3;
+      start = i;
+    } else i++;
+  }
+  if (start >= 0 && start < n) nals.push(u8.subarray(start, n));
+  return nals;
+}
+
+// AVCDecoderConfigurationRecord (the MP4 "avcC" box payload) from one SPS and one PPS.
+function buildAvcC(sps, pps) {
+  const high = [100, 110, 122, 144].includes(sps[1]);
+  const out = new Uint8Array(11 + sps.length + pps.length + (high ? 4 : 0));
+  let o = 0;
+  out[o++] = 1; out[o++] = sps[1]; out[o++] = sps[2]; out[o++] = sps[3];
+  out[o++] = 0xff;                // 4-byte NAL lengths
+  out[o++] = 0xe1;                // one SPS
+  out[o++] = sps.length >> 8; out[o++] = sps.length & 255; out.set(sps, o); o += sps.length;
+  out[o++] = 1;                   // one PPS
+  out[o++] = pps.length >> 8; out[o++] = pps.length & 255; out.set(pps, o); o += pps.length;
+  if (high) { out[o++] = 0xfd; out[o++] = 0xf8; out[o++] = 0xf8; out[o++] = 0; } // 4:2:0, 8-bit, no SPS ext
+  return out;
+}
+
+const avcCodecString = (avcC) => "avc1." + [avcC[1], avcC[2], avcC[3]].map((b) => b.toString(16).padStart(2, "0")).join("");
+
 // Fast path: every frame is encoded as soon as it is painted, no waiting for the clock.
 async function makeEncoderSink(cv) {
   if (!canGenerateFast()) return null;
   let codec = null;
   for (const c of AVC_CODECS) {
     try {
-      const s = await VideoEncoder.isConfigSupported({ codec: c, width: OUT_W, height: OUT_H, bitrate: 8_000_000, framerate: FPS });
+      const s = await VideoEncoder.isConfigSupported({ codec: c, width: OUT_W, height: OUT_H, bitrate: 8_000_000, framerate: FPS, avc: { format: "annexb" } });
       if (s?.supported) { codec = c; break; }
     } catch {}
   }
@@ -191,13 +228,38 @@ async function makeEncoderSink(cv) {
   const target = new mod.ArrayBufferTarget();
   const muxer = new mod.Muxer({ target, video: { codec: "avc", width: OUT_W, height: OUT_H }, fastStart: "in-memory" });
   let err = null;
+  // The encoder gives a raw Annex B stream and we build the MP4 decoder config (avcC) from its
+  // SPS/PPS ourselves: Firefox never fills meta.decoderConfig, which the muxer needs.
+  let avcC = null, cfgSent = false;
   const enc = new VideoEncoder({
-    // Some browsers (Firefox) send meta with decoderConfig: null on regular frames; the muxer
-    // only wants meta when it carries a decoder config.
-    output: (chunk, meta) => muxer.addVideoChunk(chunk, meta?.decoderConfig ? meta : undefined),
+    output: (chunk) => {
+      try {
+        const raw = new Uint8Array(chunk.byteLength);
+        chunk.copyTo(raw);
+        const nals = splitAnnexB(raw);
+        if (!avcC) {
+          const sps = nals.find((u) => (u[0] & 31) === 7), pps = nals.find((u) => (u[0] & 31) === 8);
+          if (!sps || !pps) throw new Error("Кодировщик не выдал параметры H.264 (SPS/PPS).");
+          avcC = buildAvcC(sps, pps);
+        }
+        // Parameter sets live in avcC; access unit delimiters are not needed in MP4 samples.
+        const body = nals.filter((u) => { const t = u[0] & 31; return t !== 7 && t !== 8 && t !== 9; });
+        const data = new Uint8Array(body.reduce((a, u) => a + 4 + u.length, 0));
+        let o = 0;
+        for (const u of body) {
+          data[o] = u.length >>> 24; data[o + 1] = (u.length >>> 16) & 255; data[o + 2] = (u.length >>> 8) & 255; data[o + 3] = u.length & 255;
+          data.set(u, o + 4); o += 4 + u.length;
+        }
+        const meta = cfgSent ? undefined : {
+          decoderConfig: { codec: avcCodecString(avcC), codedWidth: OUT_W, codedHeight: OUT_H, description: avcC, colorSpace: BT709 },
+        };
+        cfgSent = true;
+        muxer.addVideoChunkRaw(data, chunk.type, chunk.timestamp, chunk.duration ?? Math.round(1e6 / FPS), meta);
+      } catch (e) { err = e; }
+    },
     error: (e) => { err = e; },
   });
-  enc.configure({ codec, width: OUT_W, height: OUT_H, bitrate: 8_000_000, framerate: FPS, avc: { format: "avc" } });
+  enc.configure({ codec, width: OUT_W, height: OUT_H, bitrate: 8_000_000, framerate: FPS, avc: { format: "annexb" } });
   let n = 0;
   const cx = cv.getContext("2d");
   const yuv = new Uint8Array(OUT_W * OUT_H * 3 / 2);
