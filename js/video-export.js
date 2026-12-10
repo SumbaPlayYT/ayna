@@ -226,7 +226,8 @@ async function makeEncoderSink(cv) {
   let mod;
   try { mod = await import(MUXER_URL); } catch (e) { console.warn("mp4 muxer unavailable, falling back to recording", e); return null; }
   const target = new mod.ArrayBufferTarget();
-  const muxer = new mod.Muxer({ target, video: { codec: "avc", width: OUT_W, height: OUT_H }, fastStart: "in-memory" });
+  // "offset": Firefox may start the first chunk at 1/30 s instead of 0.
+  const muxer = new mod.Muxer({ target, video: { codec: "avc", width: OUT_W, height: OUT_H }, fastStart: "in-memory", firstTimestampBehavior: "offset" });
   let err = null;
   // The encoder gives a raw Annex B stream and we build the MP4 decoder config (avcC) from its
   // SPS/PPS ourselves: Firefox never fills meta.decoderConfig, which the muxer needs.
