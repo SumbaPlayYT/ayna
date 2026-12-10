@@ -539,3 +539,4 @@ footer .container { display: flex; justify-content: space-between; gap: 20px; fl
 .vx-bar { height: 8px; border-radius: 99px; background: #f4f4f5; overflow: hidden; }
 .vx-bar i { display: block; height: 100%; width: 0; background: #18181b; transition: width .3s; }
 .vx-status { font-size: 14px; color: #3f3f46; }
+.vx-speed { display: flex; align-items: center; justify-content: space-between; gap: 10px; font-size: 14px; color: #3f3f46; }

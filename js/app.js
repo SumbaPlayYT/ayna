@@ -19,7 +19,7 @@ import {
   scoreHarmonyV2, scorePillarV2, scoreOverallV2,
 } from "./ayna-v2-scoring.js";
 import { downloadFullReport } from "./full-report.js";
-import { recordMeasurementsVideo, pickVideoMime } from "./video-export.js";
+import { recordMeasurementsVideo, canMakeVideo } from "./video-export.js";
 
 const MP_VERSION = "0.10.14";
 const MP_BASE = `https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@${MP_VERSION}`;
@@ -2852,6 +2852,8 @@ $("#resume").addEventListener("click", () => {
 });
 
 // ---------- video export: every measurement on the face with its tier ----------
+const VIDEO_SPEEDS = [{ sec: 0.8, ru: "Быстро" }, { sec: 1.2, ru: "Обычно" }, { sec: 2, ru: "Медленно" }];
+state.videoSpeed = 1.2;
 const VIDEO_SECTIONS = ["frontal", "profile", "misc", "angularity", "dimorphism"];
 
 function videoSectionsAvailable() {
@@ -2891,7 +2893,7 @@ function ratedCodesForVideo() {
 }
 
 function openVideoDialog() {
-  if (!pickVideoMime()) {
+  if (!canMakeVideo()) {
     alert("Этот браузер не умеет записывать видео. Открой сайт в Chrome, Edge или Safari 17+.");
     return;
   }
@@ -2902,7 +2904,8 @@ function openVideoDialog() {
   wrap.innerHTML = `
     <div class="vx-card" role="dialog" aria-modal="true" aria-label="Видео с замерами">
       <h3>Видео с замерами</h3>
-      <p>Каждый замер по очереди появляется на лице вместе со значением и тиром. Вертикальное видео 1080×1920, запись идёт в реальном времени прямо в браузере — фото никуда не отправляется.</p>
+      <p>Каждый замер по очереди появляется на лице вместе со значением и тиром. Вертикальное видео 1080×1920 создаётся прямо в браузере — фото никуда не отправляется.</p>
+      <div class="vx-speed"><span>Темп</span><div class="toggle" id="vx-speed">${VIDEO_SPEEDS.map((s) => `<button data-s="${s.sec}" class="${s.sec === state.videoSpeed ? "on" : ""}">${s.ru}</button>`).join("")}</div></div>
       <div class="vx-opts">
         ${curOk ? `<button class="btn" data-vx="current">Только этот раздел · ${esc($("#an-title").textContent)}</button>` : ""}
         <button class="btn ${curOk ? "ghost" : ""}" data-vx="all">Весь анализ · ${secs.length} ${secs.length === 1 ? "раздел" : secs.length < 5 ? "раздела" : "разделов"}</button>
@@ -2918,6 +2921,12 @@ function openVideoDialog() {
   let running = false;
   const close = () => wrap.remove();
   wrap.addEventListener("click", async (e) => {
+    const sp = e.target.closest("#vx-speed button");
+    if (sp && !running) {
+      state.videoSpeed = Number(sp.dataset.s);
+      wrap.querySelectorAll("#vx-speed button").forEach((x) => x.classList.toggle("on", x === sp));
+      return;
+    }
     const b = e.target.closest("[data-vx]");
     if (!b) return;
     const k = b.dataset.vx;
@@ -2925,6 +2934,7 @@ function openVideoDialog() {
     if (running) return;
     running = true;
     wrap.querySelector(".vx-opts").hidden = true;
+    wrap.querySelector(".vx-speed").hidden = true;
     wrap.querySelector(".vx-progress").hidden = false;
     try {
       await runVideoExport(k === "all" ? secs : [state.view], signal, (txt, frac) => {
@@ -2933,7 +2943,7 @@ function openVideoDialog() {
       });
     } catch (err) {
       console.error(err);
-      alert(err.message || "Не удалось записать видео.");
+      alert(err.message || "Не удалось создать видео.");
     }
     close();
   });
@@ -2952,9 +2962,10 @@ async function runVideoExport(sections, signal, report) {
   }
   const total = plan.reduce((s, p) => s + p.codes.length, 0);
   if (!total) throw new Error("Нет замеров для видео: сначала загрузи фото.");
-  const secPerMetric = 1.7;
+  const secPerMetric = state.videoSpeed || 1.2;
   let done = 0;
-  report(`Записываю… 0 / ${total} (≈ ${Math.ceil((total * secPerMetric + 5) / 60)} мин)`, 0);
+  let verb = "Создаю видео";
+  report(`${verb}… 0 / ${total}`, 0);
 
   const introImg = state.sessions.frontal?.image || state.sessions.profile?.image || state.image;
   const frames = async function* () {
@@ -2978,6 +2989,12 @@ async function runVideoExport(sections, signal, report) {
       frames,
       perMetric: secPerMetric,
       signal,
+      onStart: (kind) => {
+        if (kind === "record") {
+          verb = "Записываю в реальном времени";
+          report(`${verb}… 0 / ${total} (≈ ${Math.ceil((total * secPerMetric + 4) / 60)} мин)`, 0);
+        }
+      },
       intro: {
         image: introImg,
         kicker: "Разбор лица",
@@ -2998,7 +3015,7 @@ async function runVideoExport(sections, signal, report) {
       },
       onProgress: () => {
         done += 1;
-        report(`Записываю… ${done} / ${total}`, done / total);
+        report(`${verb}… ${done} / ${total}`, done / total);
       },
     });
   } finally {

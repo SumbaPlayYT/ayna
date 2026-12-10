@@ -24,16 +24,6 @@ export function pickVideoMime() {
 
 const ease = (t) => (t <= 0 ? 0 : t >= 1 ? 1 : 1 - Math.pow(1 - t, 3));
 
-function roundRect(c, x, y, w, h, r) {
-  c.beginPath();
-  c.moveTo(x + r, y);
-  c.arcTo(x + w, y, x + w, y + h, r);
-  c.arcTo(x + w, y + h, x, y + h, r);
-  c.arcTo(x, y + h, x, y, r);
-  c.arcTo(x, y, x + w, y, r);
-  c.closePath();
-}
-
 function wrapLines(c, text, maxW, maxLines) {
   const words = String(text || "").split(/\s+/).filter(Boolean);
   const out = [];
@@ -115,25 +105,16 @@ function drawCaption(c, f, appear) {
   const valLines = wrapLines(c, f.value, OUT_W - 128, 2);
   valLines.forEach((ln, i) => c.fillText(ln, 64, yAfter + 62 + i * 46));
 
-  // tier badge (pops in slightly later)
+  // tier: plain text in Times New Roman, appears slightly later
   const tb = ease((appear - 0.35) / 0.65);
   if (f.tier && tb > 0) {
-    c.font = `800 64px ${FONT}`;
-    const tw = c.measureText(f.tier).width + 72;
-    const th = 104;
-    const bx = 64, by = OUT_H - 64 - th;
-    const sc = 0.85 + 0.15 * tb;
     c.save();
     c.globalAlpha = a * tb;
-    c.translate(bx + tw / 2, by + th / 2);
-    c.scale(sc, sc);
-    roundRect(c, -tw / 2, -th / 2, tw, th, 26);
-    c.fillStyle = f.tierBg || "#3f3f46";
-    c.fill();
-    c.fillStyle = f.tierFg || "#fff";
-    c.textAlign = "center";
-    c.textBaseline = "middle";
-    c.fillText(f.tier, 0, 4);
+    c.font = `400 96px "Times New Roman", Times, serif`;
+    c.fillStyle = "#fff";
+    c.textAlign = "left";
+    c.textBaseline = "alphabetic";
+    c.fillText(f.tier, 64, OUT_H - 80);
     c.restore();
   }
   c.restore();
@@ -174,47 +155,135 @@ function drawCard(c, card, appear) {
   c.restore();
 }
 
-/**
- * Record the video.
- * @param {object} o
- * @param {() => AsyncIterable<object>} o.frames  async generator of metric frames (see top)
- * @param {object} [o.intro]  card { kicker, title, lines, image }
- * @param {() => object} [o.outro]  card factory, called after all frames
- * @param {number} [o.perMetric]  seconds per metric
- * @param {(done:number,total:number)=>void} [o.onProgress]
- * @param {{cancelled:boolean}} [o.signal]
- * @returns {Promise<{blob: Blob, ext: string} | null>}
- */
-export async function recordMeasurementsVideo({ frames, intro, outro, perMetric = 1.7, onProgress, signal }) {
-  const fmt = pickVideoMime();
-  if (!fmt) throw new Error("Браузер не поддерживает запись видео. Открой сайт в Chrome, Edge или Safari 17+.");
-  const out = document.createElement("canvas");
-  out.width = OUT_W; out.height = OUT_H;
-  const c = out.getContext("2d");
-  c.fillStyle = "#09090b"; c.fillRect(0, 0, OUT_W, OUT_H);
+// Transitions between measurements (seconds).
+export const VIDEO_TIMING = { fade: 0.18, caption: 0.25, intro: 1.4, outro: 2.4 };
 
-  const stream = out.captureStream(FPS);
+// MP4 container writer, loaded from the same CDN as MediaPipe only when a video is generated.
+const MUXER_URL = "https://cdn.jsdelivr.net/npm/mp4-muxer@5/+esm";
+const AVC_CODECS = ["avc1.640028", "avc1.4d0028", "avc1.420028"];
+
+/** True when the browser can generate the video faster than real time (WebCodecs). */
+export function canGenerateFast() {
+  return typeof VideoEncoder !== "undefined" && typeof VideoFrame !== "undefined";
+}
+
+export function canMakeVideo() {
+  return canGenerateFast() || !!pickVideoMime();
+}
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// Fast path: every frame is encoded as soon as it is painted, no waiting for the clock.
+async function makeEncoderSink(cv) {
+  if (!canGenerateFast()) return null;
+  let codec = null;
+  for (const c of AVC_CODECS) {
+    try {
+      const s = await VideoEncoder.isConfigSupported({ codec: c, width: OUT_W, height: OUT_H, bitrate: 8_000_000, framerate: FPS });
+      if (s?.supported) { codec = c; break; }
+    } catch {}
+  }
+  if (!codec) return null;
+  let mod;
+  try { mod = await import(MUXER_URL); } catch (e) { console.warn("mp4 muxer unavailable, falling back to recording", e); return null; }
+  const target = new mod.ArrayBufferTarget();
+  const muxer = new mod.Muxer({ target, video: { codec: "avc", width: OUT_W, height: OUT_H }, fastStart: "in-memory" });
+  let err = null;
+  const enc = new VideoEncoder({
+    output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
+    error: (e) => { err = e; },
+  });
+  enc.configure({ codec, width: OUT_W, height: OUT_H, bitrate: 8_000_000, framerate: FPS, avc: { format: "avc" } });
+  let n = 0;
+  return {
+    kind: "fast",
+    async frame() {
+      if (err) throw err;
+      const vf = new VideoFrame(cv, { timestamp: Math.round((n * 1e6) / FPS), duration: Math.round(1e6 / FPS) });
+      enc.encode(vf, { keyFrame: n % (FPS * 2) === 0 });
+      vf.close();
+      n++;
+      while (enc.encodeQueueSize > 6) await sleep(4);
+      if (n % 10 === 0) await sleep(0); // let the progress bar repaint
+    },
+    async finish(cancelled) {
+      try { await enc.flush(); } catch (e) { if (!cancelled) throw e; }
+      enc.close();
+      if (err && !cancelled) throw err;
+      if (cancelled) return null;
+      muxer.finalize();
+      return { blob: new Blob([target.buffer], { type: "video/mp4" }), ext: "mp4" };
+    },
+  };
+}
+
+// Fallback: record the canvas in real time with MediaRecorder.
+function makeRecorderSink(cv) {
+  const fmt = pickVideoMime();
+  if (!fmt) return null;
+  const stream = cv.captureStream(FPS);
   const rec = new MediaRecorder(stream, { mimeType: fmt.mime, videoBitsPerSecond: 8_000_000 });
   const chunks = [];
   rec.ondataavailable = (e) => { if (e.data && e.data.size) chunks.push(e.data); };
   const stopped = new Promise((res) => { rec.onstop = res; });
   rec.start(500);
+  const t0 = performance.now();
+  let n = 0;
+  return {
+    kind: "record",
+    async frame() {
+      n++;
+      const wait = t0 + (n * 1000) / FPS - performance.now();
+      await sleep(Math.max(0, wait));
+    },
+    async finish(cancelled) {
+      await sleep(150);
+      rec.stop();
+      stream.getTracks().forEach((tr) => tr.stop());
+      await stopped;
+      if (cancelled) return null;
+      return { blob: new Blob(chunks, { type: fmt.mime.split(";")[0] }), ext: fmt.ext };
+    },
+  };
+}
 
-  // Play `dur` seconds, calling paint(t in [0,1], elapsed sec) every frame.
-  const play = (dur, paint) => new Promise((res) => {
-    const t0 = performance.now();
-    const tick = () => {
-      const el = (performance.now() - t0) / 1000;
+/**
+ * Make the video: generated frame by frame when the browser supports it (fast), otherwise recorded.
+ * @param {object} o
+ * @param {() => AsyncIterable<object>} o.frames  async generator of metric frames (see top)
+ * @param {object} [o.intro]  card { kicker, title, lines, image }
+ * @param {() => object} [o.outro]  card factory, called after all frames
+ * @param {number} [o.perMetric]  seconds per metric
+ * @param {(kind:"fast"|"record")=>void} [o.onStart]
+ * @param {()=>void} [o.onProgress]  called after each metric
+ * @param {{cancelled:boolean}} [o.signal]
+ * @returns {Promise<{blob: Blob, ext: string} | null>}
+ */
+export async function recordMeasurementsVideo({ frames, intro, outro, perMetric = 1.2, onStart, onProgress, signal }) {
+  const out = document.createElement("canvas");
+  out.width = OUT_W; out.height = OUT_H;
+  const c = out.getContext("2d");
+  c.fillStyle = "#09090b"; c.fillRect(0, 0, OUT_W, OUT_H);
+
+  const sink = (await makeEncoderSink(out)) || makeRecorderSink(out);
+  if (!sink) throw new Error("Браузер не умеет создавать видео. Открой сайт в Chrome, Edge или Safari 17+.");
+  onStart?.(sink.kind);
+
+  // Paint `dur` seconds frame by frame: paint(t in [0,1], elapsed sec).
+  const play = async (dur, paint) => {
+    const n = Math.max(1, Math.round(dur * FPS));
+    for (let i = 0; i < n; i++) {
+      if (signal?.cancelled) return;
+      const el = i / FPS;
       paint(Math.min(1, el / dur), el);
-      if (el >= dur || signal?.cancelled) return res();
-      // setTimeout keeps going if the tab loses focus for a moment; rAF would pause.
-      setTimeout(tick, 1000 / FPS);
-    };
-    tick();
-  });
+      await sink.frame();
+    }
+  };
 
+  const T = VIDEO_TIMING;
+  let ok = false;
   try {
-    if (intro) await play(2.0, (t) => drawCard(c, intro, t / 0.35));
+    if (intro) await play(T.intro, (t, el) => drawCard(c, intro, el / 0.3));
 
     // Copy of the previous frame's photo, for the cross-fade.
     const prev = document.createElement("canvas");
@@ -224,33 +293,26 @@ export async function recordMeasurementsVideo({ frames, intro, outro, perMetric 
       const cur = document.createElement("canvas");
       cur.width = f.image.width; cur.height = f.image.height;
       cur.getContext("2d").drawImage(f.image, 0, 0);
-      const base = f.base || null;
       await play(perMetric, (t, el) => {
-        const zk = 1.0 + 0.035 * t;
+        const zk = 1.0 + 0.03 * t;
         c.fillStyle = "#09090b"; c.fillRect(0, 0, OUT_W, OUT_H);
-        if (hasPrev) drawPhoto(c, prev, 1.035, 1);
-        else if (base) drawPhoto(c, base, zk, 1);
-        const fade = ease(el / 0.45);
-        drawPhoto(c, cur, zk, fade);
-        drawCaption(c, f, el / 0.55);
+        if (hasPrev) drawPhoto(c, prev, 1.03, 1);
+        drawPhoto(c, cur, zk, ease(el / T.fade));
+        drawCaption(c, f, el / T.caption);
       });
       prev.width = cur.width; prev.height = cur.height;
       prev.getContext("2d").drawImage(cur, 0, 0);
       hasPrev = true;
-      onProgress?.(f.index, f.count, f.section);
+      onProgress?.();
     }
 
     if (!signal?.cancelled && outro) {
       const card = outro();
-      if (card) await play(3.0, (t) => drawCard(c, card, t / 0.3));
+      if (card) await play(T.outro, (t, el) => drawCard(c, card, el / 0.3));
     }
+    ok = !signal?.cancelled;
   } finally {
-    // one more frame so the last image is flushed
-    await new Promise((r) => setTimeout(r, 150));
-    rec.stop();
-    stream.getTracks().forEach((tr) => tr.stop());
+    var result = await sink.finish(!ok);
   }
-  await stopped;
-  if (signal?.cancelled) return null;
-  return { blob: new Blob(chunks, { type: fmt.mime.split(";")[0] }), ext: fmt.ext };
+  return result;
 }
