@@ -192,7 +192,9 @@ async function makeEncoderSink(cv) {
   const muxer = new mod.Muxer({ target, video: { codec: "avc", width: OUT_W, height: OUT_H }, fastStart: "in-memory" });
   let err = null;
   const enc = new VideoEncoder({
-    output: (chunk, meta) => muxer.addVideoChunk(chunk, meta),
+    // Some browsers (Firefox) send meta with decoderConfig: null on regular frames; the muxer
+    // only wants meta when it carries a decoder config.
+    output: (chunk, meta) => muxer.addVideoChunk(chunk, meta?.decoderConfig ? meta : undefined),
     error: (e) => { err = e; },
   });
   enc.configure({ codec, width: OUT_W, height: OUT_H, bitrate: 8_000_000, framerate: FPS, avc: { format: "avc" } });
